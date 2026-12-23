@@ -1,0 +1,86 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private player profile synced across devices for Google-authenticated accounts",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "Player Arabic/Latin display name (1..24 chars)" },
+        "friendCode": { "type": "string", "description": "6-char uppercase alphanumeric friend lookup code" },
+        "level": { "type": "integer", "description": "Player progression level" },
+        "xp": { "type": "integer", "description": "Current level XP" },
+        "wins": { "type": "integer", "description": "Total wins" },
+        "eliminations": { "type": "integer", "description": "Total eliminations" },
+        "unlockedBlastersCount": { "type": "integer", "description": "Count of unlocked blasters" },
+        "tagCardId": { "type": "string", "description": "Active tag card cosmetic ID" },
+        "photoUrl": { "type": "string", "description": "Optional Google avatar URL" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "friendCode", "level", "xp", "wins", "eliminations", "unlockedBlastersCount", "tagCardId", "createdAt", "updatedAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII leaderboard row readable by signed-in and guest players",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "Public player display name" },
+        "level": { "type": "integer", "description": "Player level" },
+        "xp": { "type": "integer", "description": "Player XP" },
+        "wins": { "type": "integer", "description": "Total wins" },
+        "eliminations": { "type": "integer", "description": "Total eliminations" },
+        "tagCardId": { "type": "string", "description": "Equipped tag card ID" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "level", "xp", "wins", "eliminations", "tagCardId", "createdAt", "updatedAt"]
+    },
+    "FriendCodeRecord": {
+      "title": "FriendCodeRecord",
+      "description": "Short 6-character code index mapping to a public player identity (no PII)",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "Display name" },
+        "level": { "type": "integer", "description": "Level" },
+        "wins": { "type": "integer", "description": "Total wins" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "level", "wins", "createdAt"]
+    },
+    "FriendRecord": {
+      "title": "FriendRecord",
+      "description": "Saved friend entry scoped under the authenticated owner's private subcollection",
+      "type": "object",
+      "properties": {
+        "friendUid": { "type": "string", "description": "Friend's Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "Friend's display name" },
+        "friendCode": { "type": "string", "description": "Friend's 6-char code" },
+        "level": { "type": "integer", "description": "Friend's level" },
+        "wins": { "type": "integer", "description": "Friend's wins" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["friendUid", "displayName", "friendCode", "level", "wins", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Authenticated user's private synced profile document"
+    },
+    "/public_leaderboard/{userId}": {
+      "schema": { "$ref": "LeaderboardEntry" },
+      "description": "Global server leaderboard containing non-PII stats readable by everyone including guests"
+    },
+    "/friend_codes/{code}": {
+      "schema": { "$ref": "FriendCodeRecord" },
+      "description": "Single-document lookup for adding real friends by 6-char code"
+    },
+    "/users/{userId}/friends/{friendUid}": {
+      "schema": { "$ref": "FriendRecord" },
+      "description": "User-isolated friends list"
+    }
+  }
+}

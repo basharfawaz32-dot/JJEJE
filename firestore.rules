@@ -1,0 +1,172 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidFriendCode(code) {
+      return code is string && code.size() == 6 && code.matches('^[A-Z0-9]{6}$');
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24 &&
+             isValidFriendCode(data.friendCode) &&
+             data.level is int && data.level >= 1 && data.level <= 9999 &&
+             data.xp is int && data.xp >= 0 && data.xp <= 100000000 &&
+             data.wins is int && data.wins >= 0 && data.wins <= 1000000 &&
+             data.eliminations is int && data.eliminations >= 0 && data.eliminations <= 10000000 &&
+             data.unlockedBlastersCount is int && data.unlockedBlastersCount >= 1 && data.unlockedBlastersCount <= 200 &&
+             data.tagCardId is string && data.tagCardId.size() >= 1 && data.tagCardId.size() <= 40 &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500));
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24 &&
+             data.level is int && data.level >= 1 && data.level <= 9999 &&
+             data.xp is int && data.xp >= 0 && data.xp <= 100000000 &&
+             data.wins is int && data.wins >= 0 && data.wins <= 1000000 &&
+             data.eliminations is int && data.eliminations >= 0 && data.eliminations <= 10000000 &&
+             data.tagCardId is string && data.tagCardId.size() >= 1 && data.tagCardId.size() <= 40;
+    }
+
+    function isValidFriendCodeDoc(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24 &&
+             data.level is int && data.level >= 1 && data.level <= 9999 &&
+             data.wins is int && data.wins >= 0 && data.wins <= 1000000;
+    }
+
+    function isValidFriend(data) {
+      return isValidId(data.friendUid) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 24 &&
+             isValidFriendCode(data.friendCode) &&
+             data.level is int && data.level >= 1 && data.level <= 9999 &&
+             data.wins is int && data.wins >= 0 && data.wins <= 1000000;
+    }
+
+    // Private synced player profile
+    match /users/{userId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'friendCode', 'level', 'xp', 'wins', 'eliminations', 'unlockedBlastersCount', 'tagCardId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'friendCode', 'level', 'xp', 'wins', 'eliminations', 'unlockedBlastersCount', 'tagCardId', 'photoUrl', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().friendCode == existing().friendCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'level', 'xp', 'wins', 'eliminations', 'unlockedBlastersCount', 'tagCardId', 'photoUrl', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      // Owner-isolated friends subcollection
+      match /friends/{friendUid} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(friendUid) &&
+                         request.auth.uid == userId &&
+                         friendUid != userId &&
+                         incoming().friendUid == friendUid &&
+                         incoming().keys().hasAll(['friendUid', 'displayName', 'friendCode', 'level', 'wins', 'createdAt']) &&
+                         incoming().keys().hasOnly(['friendUid', 'displayName', 'friendCode', 'level', 'wins', 'createdAt']) &&
+                         incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                         isValidFriend(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(friendUid) &&
+                         request.auth.uid == userId &&
+                         isValidFriend(incoming()) &&
+                         incoming().friendUid == existing().friendUid &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'friendCode', 'level', 'wins']);
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(friendUid) && request.auth.uid == userId;
+      }
+    }
+
+    // Public non-PII global leaderboard (readable by Guests & Google users alike!)
+    // Writes strictly restricted to the Google-authenticated owner matching userId
+    match /public_leaderboard/{userId} {
+      allow get, list: if true;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'level', 'xp', 'wins', 'eliminations', 'tagCardId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'level', 'xp', 'wins', 'eliminations', 'tagCardId', 'createdAt', 'updatedAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       isValidLeaderboardEntry(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidLeaderboardEntry(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp && incoming().updatedAt <= request.time &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'level', 'xp', 'wins', 'eliminations', 'tagCardId', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // Single-document friend code lookup (signed-in only, no collection list/scraping)
+    match /friend_codes/{code} {
+      allow get: if isSignedIn() && isValidFriendCode(code);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidFriendCode(code) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'level', 'wins', 'createdAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'level', 'wins', 'createdAt']) &&
+                       incoming().createdAt is timestamp && incoming().createdAt <= request.time &&
+                       isValidFriendCodeDoc(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidFriendCode(code) &&
+                       isValidFriendCodeDoc(incoming()) &&
+                       existing().userId == request.auth.uid &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'level', 'wins']);
+
+      allow delete: if isSignedIn() && isValidFriendCode(code) && existing().userId == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "نبض الليزر",
+  "description": "نبض الليزر — لعبة ليزر تاق تكتيكية بالوضع الأفقي مع لعب محلي حتى 8 لاعبين، تسجيل دخول قوقل، أصدقاء ومتصدرين عبر السيرفر. تطوير: بشار فواز الهذلي.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

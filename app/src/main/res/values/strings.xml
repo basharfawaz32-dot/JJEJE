@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">نبض الليزر</string>
+    <string name="camera_permission_rationale">نحتاج إذن الكاميرا لعرض ساحة اللعب الحية وتوجيه الليزر. يمكنك التبديل إلى الساحة الرقمية من الإعدادات.</string>
+</resources>
