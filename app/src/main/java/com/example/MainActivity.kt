@@ -48,7 +48,6 @@ import com.example.ui.screens.LoadoutScreen
 import com.example.ui.screens.MatchResultScreen
 import com.example.ui.screens.SeasonPassScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.screens.SoloBattleScreen
 import com.example.ui.theme.BroadcastRed
 import com.example.ui.theme.BroadcastWhite
 import com.example.ui.theme.HudInk
@@ -100,23 +99,11 @@ class MainActivity : ComponentActivity() {
                             when (state.screen) {
                                 GameScreen.HOME -> HomeScreen(
                                     state = state,
-                                    onPlaySolo = { viewModel.startSoloMatch() },
                                     onHostRoom = { viewModel.hostLocalRoom() },
                                     onJoinRoom = { viewModel.navigateTo(GameScreen.JOIN_LOBBY) },
                                     onToggleDarkMode = { viewModel.toggleDarkMode(it) },
                                     onGoogleSignIn = { viewModel.signInWithGoogle(this@MainActivity) },
                                     onNavigate = { viewModel.navigateTo(it) }
-                                )
-                                GameScreen.SOLO_BATTLE -> SoloBattleScreen(
-                                    state = state,
-                                    onFire = { viewModel.fireSoloWeapon() },
-                                    onReload = { viewModel.reloadWeapon() },
-                                    onDragLook = { dx, dy -> viewModel.adjustCameraLookByDrag(dx, dy) },
-                                    onUsePowerUp = { viewModel.usePowerUp(it) },
-                                    onRecenter = { viewModel.recenterRoomView() },
-                                    onCollectDrop = { viewModel.collectRoomDrop(it) },
-                                    onSelectBossCorePerk = { viewModel.selectBossCorePerk(it) },
-                                    onExit = { viewModel.navigateHome() }
                                 )
                                 GameScreen.HOST_LOBBY -> HostLobbyScreen(
                                     state = state,
@@ -150,14 +137,12 @@ class MainActivity : ComponentActivity() {
                                     if (res != null) {
                                         MatchResultScreen(
                                             result = res,
-                                            onRematch = { viewModel.startSoloMatch() },
                                             onBackToLobby = { viewModel.returnToLobbyAfterMatch() },
                                             onGoHome = { viewModel.navigateHome() }
                                         )
                                     } else {
                                         HomeScreen(
                                             state = state,
-                                            onPlaySolo = { viewModel.startSoloMatch() },
                                             onHostRoom = { viewModel.hostLocalRoom() },
                                             onJoinRoom = { viewModel.navigateTo(GameScreen.JOIN_LOBBY) },
                                             onToggleDarkMode = { viewModel.toggleDarkMode(it) },

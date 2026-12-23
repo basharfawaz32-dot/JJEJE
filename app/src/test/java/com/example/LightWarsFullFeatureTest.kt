@@ -12,8 +12,6 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.AttachmentSlot
 import com.example.data.BlasterCustomization
-import com.example.data.DroneTarget
-import com.example.data.DroneWreck
 import com.example.data.FireMode
 import com.example.data.GameMode
 import com.example.data.GamePreferences
@@ -32,9 +30,6 @@ import com.example.data.PersonSightResult
 import com.example.data.PlayerState
 import com.example.data.ReticleTargetStatus
 import com.example.data.Team
-import com.example.ui.components.Drone3DMeshEngine
-import com.example.ui.components.Face3D
-import com.example.ui.components.Vec3
 import com.example.ui.components.isTabletLayout
 import com.example.ui.screens.CratesScreen
 import com.example.ui.screens.GunsmithScreen
@@ -44,7 +39,6 @@ import com.example.ui.screens.LanBattleScreen
 import com.example.ui.screens.LoadoutScreen
 import com.example.ui.screens.SeasonPassScreen
 import com.example.ui.screens.SettingsScreen
-import com.example.ui.screens.SoloBattleScreen
 import com.example.tracking.HitConfirmChannel
 import com.example.tracking.HitFlashBeacon
 import com.example.ui.theme.LightWarsTheme
@@ -114,121 +108,6 @@ class LightWarsFullFeatureTest {
     }
 
     // =========================================================================
-    // 2) محرك الدرونات ثلاثي الأبعاد الحقيقي (Drone3DMeshEngine)
-    // =========================================================================
-
-    @Test
-    fun meshEngine_vec3_math_and_rotation_preserve_length() {
-        val v = Vec3(0.6f, -0.4f, 0.7f)
-        val originalLen = v.length()
-        assertEquals(originalLen, v.rotateX(0.9f).length(), 0.001f)
-        assertEquals(originalLen, v.rotateY(-1.2f).length(), 0.001f)
-        assertEquals(originalLen, v.rotateZ(2.1f).length(), 0.001f)
-        assertEquals(1f, v.normalized().length(), 0.001f)
-
-        val xAxis = Vec3(1f, 0f, 0f)
-        val yAxis = Vec3(0f, 1f, 0f)
-        val cross = xAxis.cross(yAxis)
-        assertEquals(0f, cross.x, 0.001f)
-        assertEquals(0f, cross.y, 0.001f)
-        assertEquals(1f, cross.z, 0.001f)
-        assertEquals(0f, xAxis.dot(yAxis), 0.001f)
-    }
-
-    @Test
-    fun meshEngine_perspective_projection_closer_face_is_larger() {
-        val nearQuad = Face3D(
-            verts = listOf(Vec3(-0.5f, -0.5f, -0.8f), Vec3(0.5f, -0.5f, -0.8f), Vec3(0.5f, 0.5f, -0.8f), Vec3(-0.5f, 0.5f, -0.8f)),
-            baseColor = Color.Cyan
-        )
-        val farQuad = Face3D(
-            verts = listOf(Vec3(-0.5f, -0.5f, 0.8f), Vec3(0.5f, -0.5f, 0.8f), Vec3(0.5f, 0.5f, 0.8f), Vec3(-0.5f, 0.5f, 0.8f)),
-            baseColor = Color.Red
-        )
-        val projected = Drone3DMeshEngine.projectFaces(
-            faces = listOf(nearQuad, farQuad),
-            yawRad = 0f,
-            pitchRad = 0f,
-            rollRad = 0f,
-            cx = 200f,
-            cy = 200f,
-            unitScale = 100f
-        )
-        assertEquals(2, projected.size)
-        // الأبعد أولاً (Painter's Algorithm)
-        assertTrue("الوجه الأبعد يجب أن يُرسم أولاً", projected[0].avgZ > projected[1].avgZ)
-        val farWidth = abs(projected[0].points[1].x - projected[0].points[0].x)
-        val nearWidth = abs(projected[1].points[1].x - projected[1].points[0].x)
-        assertTrue("الوجه الأقرب يجب أن يكون أكبر منظورياً", nearWidth > farWidth)
-    }
-
-    @Test
-    fun meshEngine_quad_boss_wreck_meshes_are_z_sorted_and_rotate_in_3d() {
-        val quadIdle = Drone3DMeshEngine.buildQuadDroneMesh(
-            bladeAngleRad = 0.3f,
-            armorTop = Color(0xFF28374E),
-            armorSide = Color(0xFF151E2E),
-            armorFront = Color(0xFF344866),
-            eyeColor = Color(0xFF00F0FF),
-            thrusterColor = Color(0xFF00F0FF),
-            outlineColor = Color(0xFF67E8F9),
-            isAttacking = false
-        )
-        val quadAttack = Drone3DMeshEngine.buildQuadDroneMesh(
-            bladeAngleRad = 0.3f,
-            armorTop = Color(0xFF28374E),
-            armorSide = Color(0xFF151E2E),
-            armorFront = Color(0xFF344866),
-            eyeColor = Color(0xFFFF2A6D),
-            thrusterColor = Color(0xFFFF2A6D),
-            outlineColor = Color(0xFFFF6B95),
-            isAttacking = true
-        )
-        assertTrue("يجب أن يحتوي الدرون على وجوه كافية لتكوين مجسم 3D", quadIdle.size >= 100)
-        assertTrue("حالة الهجوم يجب أن تضيف وميض فوهة 3D", quadAttack.size > quadIdle.size)
-
-        val projLeft = Drone3DMeshEngine.projectFaces(quadIdle, yawRad = -0.65f, pitchRad = 0.22f, rollRad = -0.15f, cx = 100f, cy = 100f, unitScale = 70f)
-        val projRight = Drone3DMeshEngine.projectFaces(quadIdle, yawRad = 0.65f, pitchRad = 0.22f, rollRad = 0.15f, cx = 100f, cy = 100f, unitScale = 70f)
-
-        // التحقق من الترتيب الصارم من الأبعد إلى الأقرب (Z-Sort)
-        for (i in 0 until projLeft.lastIndex) {
-            assertTrue("الوجوه يجب أن تكون مرتبة حسب العمق avgZ تنازلياً", projLeft[i].avgZ >= projLeft[i + 1].avgZ)
-        }
-        // التحقق من اختلاف الإسقاط عند تدوير الدرون يميناً ويساراً
-        val leftXSum = projLeft.take(20).sumOf { it.points.first().x.toDouble() }
-        val rightXSum = projRight.take(20).sumOf { it.points.first().x.toDouble() }
-        assertTrue("يجب أن يتغير إسقاط الدرون فعلياً عند الدوران ثلاثي الأبعاد", abs(leftXSum - rightXSum) > 5.0)
-
-        // التحقق من مجسم الزعيم وحطام الدرون
-        val bossMesh = Drone3DMeshEngine.buildBossGunshipMesh(
-            bladeAngleRad = 1.1f,
-            armorTop = Color(0xFF3E1826),
-            armorSide = Color(0xFF210B14),
-            armorFront = Color(0xFF551F33),
-            eyeColor = Color(0xFFFFB800),
-            thrusterColor = Color(0xFFFF3B30),
-            outlineColor = Color(0xFFFFD166),
-            isAttacking = true
-        )
-        assertTrue("مجسم الزعيم يجب أن يكون مفصلاً ثلاثي الأبعاد", bossMesh.size >= 80)
-        val bossProj = Drone3DMeshEngine.projectFaces(bossMesh, yawRad = 0.4f, pitchRad = 0.25f, rollRad = 0f, cx = 140f, cy = 140f, unitScale = 80f)
-        for (i in 0 until bossProj.lastIndex) {
-            assertTrue(bossProj[i].avgZ >= bossProj[i + 1].avgZ)
-        }
-
-        val wreckProj = Drone3DMeshEngine.projectFaces(
-            Drone3DMeshEngine.buildWreckMesh(isBoss = true),
-            yawRad = 1.2f,
-            pitchRad = 0.9f,
-            rollRad = 0.5f,
-            cx = 100f,
-            cy = 100f,
-            unitScale = 60f
-        )
-        assertTrue("مجسم الحطام يجب أن يحتوي على أوجه مرئية", wreckProj.size >= 20)
-    }
-
-    // =========================================================================
     // 3) التجاوب بين الهاتف والتابلت (isTabletLayout)
     // =========================================================================
 
@@ -292,52 +171,16 @@ class LightWarsFullFeatureTest {
     // =========================================================================
 
     @Test
-    fun viewModel_solo_battle_powerups_and_host_lobby_flows() {
+    fun viewModel_host_lobby_powerups_and_loadout_flows() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = GameViewModel(app)
 
-        // بدء اللعب الفردي وتجهيز الدرونات ثلاثية الأبعاد
-        vm.startSoloMatch()
-        var s = vm.uiState.value
-        assertEquals(GameScreen.SOLO_BATTLE, s.screen)
-        assertEquals(1, s.soloWave)
-        assertTrue("يجب توليد درونات ثلاثية الأبعاد عند بدء الجولة", s.soloDrones.isNotEmpty())
-        assertEquals(s.selectedBlaster.magazineSize, s.ammoInMag)
-
-        // إطلاق النار أثناء العد التنازلي محجوب لمنع الإطلاق المبكر
-        assertEquals(3, s.countdownValue)
-        val ammoBefore = s.ammoInMag
-        vm.fireSoloWeapon()
-        assertEquals("يجب منع إطلاق النار أثناء العد التنازلي", ammoBefore, vm.uiState.value.ammoInMag)
-
-        // انتظار انتهاء العد التنازلي (3 * 820ms) عبر Robolectric Looper
-        org.robolectric.shadows.ShadowLooper.idleMainLooper(3000L, java.util.concurrent.TimeUnit.MILLISECONDS)
-        s = vm.uiState.value
-        assertEquals("يجب أن ينتهي العد التنازلي ويبدأ القتال", 0, s.countdownValue)
-
-        // إطلاق النار يستهلك رصاصة ويضيف مقذوفات حقيقية
-        vm.fireSoloWeapon()
-        s = vm.uiState.value
-        assertEquals(ammoBefore - 1, s.ammoInMag)
-        assertTrue("يجب إطلاق مقذوف رصاص حقيقي", s.activeBullets.isNotEmpty())
-        assertTrue("يجب أن ترتفع حرارة السلاح بعد الإطلاق", s.heat > 0f)
-
         // مبرد السلاح يعيد تعبئة المخزن ويبرد السلاح فوراً
         vm.usePowerUp(PowerUpType.COOLDOWN)
-        s = vm.uiState.value
+        var s = vm.uiState.value
         assertEquals(s.selectedBlaster.magazineSize, s.ammoInMag)
         assertEquals(0f, s.heat, 0.001f)
         assertFalse(s.isOverheated)
-
-        // القنبلة الصاعقة تشل الدرونات وتنقص طاقتها
-        val hpSumBefore = s.soloDrones.sumOf { it.hp }
-        vm.usePowerUp(PowerUpType.FLASH_BANG)
-        s = vm.uiState.value
-        assertTrue(
-            "يجب أن يصيب الفلاش الدرونات بالضرر أو الشلل",
-            s.soloDrones.any { it.stunnedUntilMs > System.currentTimeMillis() } ||
-                s.soloDrones.sumOf { it.hp } < hpSumBefore
-        )
 
         // اختيار سلاح مقفل لا يُفعّله
         vm.selectBlaster("havoc")
@@ -351,6 +194,7 @@ class LightWarsFullFeatureTest {
         s = vm.uiState.value
         assertEquals(GameScreen.HOST_LOBBY, s.screen)
         assertEquals(GameMode.FREE_FOR_ALL, s.matchConfig.mode)
+        assertEquals(8, s.matchConfig.maxPlayers)
         assertEquals(750, s.matchConfig.maxHp)
 
         // المطالبة بالصندوق اليومي والتنقل
@@ -370,14 +214,13 @@ class LightWarsFullFeatureTest {
     @Test
     fun compose_homeScreen_renders_luxury_arabic_ui_and_actions() {
         composeTestRule.mainClock.autoAdvance = false
-        var soloClicked = false
+        var hostClicked = false
 
         composeTestRule.setContent {
             LightWarsTheme {
                 HomeScreen(
                     state = GameUiState(playerName = "خالد", level = 4, pendingLootBoxes = listOf(LootRarity.EPIC)),
-                    onPlaySolo = { soloClicked = true },
-                    onHostRoom = {},
+                    onHostRoom = { hostClicked = true },
                     onJoinRoom = {},
                     onNavigate = {}
                 )
@@ -389,10 +232,9 @@ class LightWarsFullFeatureTest {
         composeTestRule.onNodeWithText("الموسم 1").assertIsDisplayed()
         composeTestRule.onNodeWithTag("developer_credit_badge").assertIsDisplayed()
         composeTestRule.onNodeWithTag("hero_blaster_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("play_solo_button").assertIsDisplayed().performClick()
-        composeTestRule.onNodeWithTag("host_lan_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("host_lan_button").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("join_lan_button").assertIsDisplayed()
-        assertTrue("زر اللعب الفردي يجب أن يستجيب للضغط", soloClicked)
+        assertTrue("زر إنشاء غرفة يجب أن يستجيب للضغط", hostClicked)
     }
 
     @Test
@@ -472,69 +314,6 @@ class LightWarsFullFeatureTest {
         composeTestRule.onNodeWithTag("start_lan_match_button").assertIsDisplayed()
     }
 
-    @Test
-    fun compose_soloBattleScreen_renders_real_3d_drones_and_wreckage() {
-        composeTestRule.mainClock.autoAdvance = false
-        val testDrones = listOf(
-            DroneTarget(
-                id = 1L, worldX = -0.3f, worldY = -0.05f, zDepth = 0.72f,
-                vx = 0.25f, vy = 0.0f, vz = 0.05f, bankAngle = 12f, pitchAngle = -6f,
-                hp = 70, maxHp = 100, isBoss = false,
-                screenXNorm = 0.34f, screenYNorm = 0.42f,
-                floorScreenXNorm = 0.34f, floorScreenYNorm = 0.80f,
-                altitudeRatio = 0.55f, screenScale = 1.0f, inView = true
-            ),
-            DroneTarget(
-                id = 2L, worldX = 0.28f, worldY = -0.10f, zDepth = 0.62f,
-                vx = -0.18f, vy = 0.02f, vz = -0.04f, bankAngle = -8f, pitchAngle = 4f,
-                hp = 260, maxHp = 320, isBoss = true, attackingUntilMs = System.currentTimeMillis() + 500L,
-                screenXNorm = 0.66f, screenYNorm = 0.38f,
-                floorScreenXNorm = 0.66f, floorScreenYNorm = 0.78f,
-                altitudeRatio = 0.65f, screenScale = 1.1f, inView = true
-            )
-        )
-        val testWreck = listOf(
-            DroneWreck(
-                id = 99L, worldX = 0.05f, worldY = 0.1f, zDepth = 0.65f,
-                vx = 0.1f, vy = 0.5f, vz = 0f, rotationDeg = 140f, isBoss = false,
-                screenXNorm = 0.52f, screenYNorm = 0.58f,
-                floorScreenXNorm = 0.52f, floorScreenYNorm = 0.82f,
-                screenScale = 0.9f, inView = true
-            )
-        )
-        var firePressed = false
-
-        composeTestRule.setContent {
-            LightWarsTheme {
-                SoloBattleScreen(
-                    state = GameUiState(
-                        screen = GameScreen.SOLO_BATTLE,
-                        soloWave = 3,
-                        soloScore = 450,
-                        soloDrones = testDrones,
-                        activeWrecks = testWreck,
-                        aimedDroneId = 1L,
-                        ammoInMag = 14
-                    ),
-                    onFire = { firePressed = true },
-                    onReload = {},
-                    onDragLook = { _, _ -> },
-                    onUsePowerUp = {},
-                    onExit = {}
-                )
-            }
-        }
-        composeTestRule.mainClock.advanceTimeByFrame()
-
-        composeTestRule.onNodeWithTag("drone_1").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("drone_2").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("solo_fire_button").assertIsDisplayed().performClick()
-        composeTestRule.onNodeWithTag("solo_reload_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("solo_recenter_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("solo_exit_button").assertIsDisplayed()
-        assertTrue("زر إطلاق النار في القتال الفردي يجب أن يعمل", firePressed)
-    }
-
     // =========================================================================
     // 7) كشف الأشخاص الحقيقيين والحواجز المادية في الكاميرا + تتبع الغرفة الواسع
     // =========================================================================
@@ -604,24 +383,6 @@ class LightWarsFullFeatureTest {
             detectedTeamColor = null
         )
         assertEquals(ReticleTargetStatus.NO_TARGET, hidden.status)
-    }
-
-    @Test
-    fun viewModel_drag_look_tracks_drones_in_wide_room_and_recenter_resets() {
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = GameViewModel(app)
-        vm.startSoloMatch()
-        val before = vm.uiState.value
-        val firstDroneBeforeX = before.soloDrones.first().screenXNorm
-
-        vm.adjustCameraLookByDrag(dxNorm = -0.25f, dyNorm = 0.08f)
-        val afterDrag = vm.uiState.value
-        assertTrue("يجب أن يتغير roomYaw فوراً عند تتبع الدرون", abs(afterDrag.roomYaw) > 0.1f)
-        assertTrue("يجب أن يتحرك إسقاط الدرون فوراً مع التفاف الكاميرا", abs(afterDrag.soloDrones.first().screenXNorm - firstDroneBeforeX) > 0.05f)
-
-        vm.recenterRoomView()
-        assertEquals(0f, vm.uiState.value.roomYaw, 0.001f)
-        assertEquals(0f, vm.uiState.value.roomPitch, 0.001f)
     }
 
     @Test
@@ -1046,7 +807,6 @@ class LightWarsFullFeatureTest {
             LightWarsTheme(darkTheme = true) {
                 HomeScreen(
                     state = GameUiState(darkModeEnabled = true),
-                    onPlaySolo = {},
                     onHostRoom = {},
                     onJoinRoom = {},
                     onToggleDarkMode = { homeToggledTo = it },
@@ -1091,8 +851,8 @@ class LightWarsFullFeatureTest {
     fun buildConfig_version_supports_official_in_place_upgrade() {
         assertEquals("com.aistudio.lightwarslan.xktpqr", BuildConfig.APPLICATION_ID)
         assertTrue("versionCode must strictly exceed v1.0", BuildConfig.VERSION_CODE > 1)
-        assertEquals(7, BuildConfig.VERSION_CODE)
-        assertEquals("3.1.0", BuildConfig.VERSION_NAME)
+        assertEquals(8, BuildConfig.VERSION_CODE)
+        assertEquals("4.0.0", BuildConfig.VERSION_NAME)
     }
 
     @Test
@@ -1347,26 +1107,17 @@ class LightWarsFullFeatureTest {
     // =========================================================================
 
     @Test
-    fun v31_drone_classes_and_11_bosses_start_at_wave_5() {
-        assertEquals(5, com.example.data.DroneClass.entries.size)
-        assertEquals(11, com.example.data.SoloBossCatalog.bosses.size)
-        assertEquals(50, com.example.data.SoloBossCatalog.STANDARD_MAX_WAVE)
-        assertFalse(com.example.data.SoloBossCatalog.isBossWave(3))
-        assertTrue(com.example.data.SoloBossCatalog.isBossWave(5))
-        assertTrue(com.example.data.SoloBossCatalog.isBossWave(50))
-        assertTrue(com.example.data.SoloBossCatalog.isBossWave(55))
-        val boss1 = com.example.data.SoloBossCatalog.bossForWave(5)
-        val boss10 = com.example.data.SoloBossCatalog.bossForWave(50)
-        val boss11 = com.example.data.SoloBossCatalog.bossForWave(55)
-        assertEquals(1, boss1.index)
-        assertEquals(10, boss10.index)
-        assertEquals(11, boss11.index)
-        assertTrue(com.example.data.SoloBossCatalog.bosses.map { it.nameAr }.toSet().size == 11)
-        assertTrue(com.example.data.DroneClass.BULWARK.baseShieldHp > 0)
+    fun v4_solo_mode_removed_and_lan_modes_unified() {
+        assertEquals(
+            setOf(GameMode.TEAMS_2V2, GameMode.FREE_FOR_ALL, GameMode.TEAMS),
+            GameMode.entries.toSet()
+        )
+        assertEquals(12, GameScreen.entries.size)
+        assertFalse(GameScreen.entries.any { it.name.contains("SOLO") })
     }
 
     @Test
-    fun v31_preferences_persist_l_bucks_currency() {
+    fun v4_preferences_persist_l_bucks_currency() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = GamePreferences(context)
         prefs.lBucks = 245
@@ -1374,79 +1125,62 @@ class LightWarsFullFeatureTest {
     }
 
     @Test
+    fun v4_viewmodel_host_lobby_modes_and_team_toggle() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = GameViewModel(app)
+        try {
+            vm.hostLocalRoom()
+            val s = vm.uiState.value
+            assertEquals(GameScreen.HOST_LOBBY, s.screen)
+            assertTrue(s.isHosting)
+            assertEquals(4, s.roomCode.length)
+            assertEquals(1, s.lanPlayers.size)
+
+            vm.updateMatchConfig { it.copy(mode = GameMode.FREE_FOR_ALL, durationSec = 240, maxHp = 600) }
+            assertEquals(8, vm.uiState.value.matchConfig.maxPlayers)
+            assertEquals(Team.NONE, vm.uiState.value.lanPlayers.first().team)
+
+            vm.updateMatchConfig { it.copy(mode = GameMode.TEAMS_2V2) }
+            assertEquals(4, vm.uiState.value.matchConfig.maxPlayers)
+            assertEquals(Team.ALPHA, vm.uiState.value.lanPlayers.first().team)
+
+            vm.updateMatchConfig { it.copy(mode = GameMode.TEAMS) }
+            assertEquals(6, vm.uiState.value.matchConfig.maxPlayers)
+            assertEquals(Team.ALPHA, vm.uiState.value.lanPlayers.first().team)
+            vm.togglePlayerTeam(vm.uiState.value.playerId)
+            assertEquals(Team.BRAVO, vm.uiState.value.lanPlayers.first().team)
+        } finally {
+            vm.navigateHome()
+        }
+    }
+
+    @Test
     @Config(sdk = [36], qualifiers = "w1280dp-h800dp-land-xhdpi")
-    fun v31_solo_screen_renders_360_radar_first_person_blaster_shield_lbucks_drops_and_boss_core() {
+    fun v4_lan_battle_renders_clean_handless_blaster_ads_and_inspect_controls() {
         composeTestRule.mainClock.autoAdvance = false
-        var collectedId: Long? = null
-        var chosenPerk: com.example.data.BossCorePerk? = null
-        val patchDrop = com.example.data.RoomDrop(
-            id = 42L,
-            type = com.example.data.RoomDropType.PATCH,
-            amount = 45,
-            worldX = 0.05f,
-            worldY = 0.0f,
-            zDepth = 0.65f,
-            screenXNorm = 0.42f,
-            screenYNorm = 0.48f,
-            inView = true
-        )
         composeTestRule.setContent {
             LightWarsTheme {
-                SoloBattleScreen(
+                LanBattleScreen(
                     state = GameUiState(
-                        soloWave = 5,
-                        lBucks = 120,
-                        visorShield = 80,
-                        visorShieldMax = 100,
-                        soloDrops = listOf(patchDrop),
-                        customization = BlasterCustomization(
-                            opticId = "optic_holo",
-                            emitterId = "emit_suppress",
-                            laserId = "laser_tac",
-                            charmId = "charm_crown"
-                        ),
-                        pendingBossCoreChoices = listOf(
-                            com.example.data.BossCorePerk.FIREPOWER,
-                            com.example.data.BossCorePerk.VISOR_SHIELD,
-                            com.example.data.BossCorePerk.COMPANION_DRONE
-                        )
+                        screen = GameScreen.LAN_BATTLE,
+                        cameraEnabled = false,
+                        selectedBlasterId = "gepard",
+                        ammoInMag = 30,
+                        countdownValue = 0
                     ),
                     onFire = {},
                     onReload = {},
-                    onDragLook = { _, _ -> },
                     onUsePowerUp = {},
-                    onCollectDrop = { collectedId = it },
-                    onSelectBossCorePerk = { chosenPerk = it },
+                    onColorTeamDetected = {},
                     onExit = {}
                 )
             }
         }
         composeTestRule.mainClock.advanceTimeByFrame()
-        composeTestRule.onNodeWithTag("solo_radar_360").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("solo_lbucks_badge").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("solo_visor_shield_bar").assertIsDisplayed()
         composeTestRule.onNodeWithTag("first_person_blaster").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("boss_core_overlay").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("room_drop_patch_42").assertExists()
-        composeTestRule.onNodeWithTag("boss_perk_companion_drone").assertIsDisplayed().performClick()
-        assertEquals(com.example.data.BossCorePerk.COMPANION_DRONE, chosenPerk)
-        assertEquals(null, collectedId) // overlay was intercepting drop tap as designed
-    }
-
-    @Test
-    fun v31_viewmodel_360_wrap_drops_and_boss_core_perks() {
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        val vm = GameViewModel(app)
-        try {
-            vm.startSoloMatch()
-            val initialDrones = vm.uiState.value.soloDrones
-            assertTrue("Should spawn multiple 360° room drones", initialDrones.size >= 3)
-            // التحقق من توزيع الدرونات في أكثر من جهة في الغرفة (زاوية أوسع من 150°)
-            val spreadYaw = initialDrones.maxOf { it.worldX } - initialDrones.minOf { it.worldX }
-            assertTrue("Drones must span across the 360° room (spread=$spreadYaw)", spreadYaw > 2.2f)
-            assertEquals(100, vm.uiState.value.visorShieldMax)
-        } finally {
-            vm.navigateHome()
-        }
+        composeTestRule.onNodeWithTag("lan_ads_button").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("lan_inspect_button").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithTag("lan_reload_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lan_fire_button").assertIsDisplayed()
     }
 }

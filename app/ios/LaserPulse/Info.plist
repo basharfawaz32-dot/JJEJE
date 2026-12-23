@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>3.1.0</string>
+	<string>4.0.0</string>
 	<key>CFBundleVersion</key>
-	<string>7</string>
+	<string>8</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
@@ -27,11 +27,19 @@
 	<key>NSMotionUsageDescription</key>
 	<string>تُستخدم مستشعرات الحركة والجيروسكوب لتحريك السلاح ثلاثي الأبعاد والتصويب بدقة داخل الغرفة.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>تستخدم اللعبة الشبكة المحلية (LAN) للّعب الجماعي المباشر مع الأصدقاء دون اتصال بالإنترنت.</string>
+	<string>تستخدم اللعبة شبكة Wi-Fi المحلية للّعب الجماعي المباشر بين أجهزة آيفون وأندرويد في نفس الغرفة دون إنترنت.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_laserpulse._tcp</string>
 		<string>_laserpulse._udp</string>
+	</array>
+	<key>UIAppFonts</key>
+	<array>
+		<string>alexandria.ttf</string>
+		<string>barlow_condensed.ttf</string>
+		<string>cairo.ttf</string>
+		<string>chakra_petch.ttf</string>
+		<string>jetbrains_mono.ttf</string>
 	</array>
 	<key>UIRequiredDeviceCapabilities</key>
 	<array>

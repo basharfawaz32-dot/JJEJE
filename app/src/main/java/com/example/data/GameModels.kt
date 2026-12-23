@@ -5,7 +5,6 @@ import java.util.UUID
 
 enum class GameScreen {
     HOME,
-    SOLO_BATTLE,
     HOST_LOBBY,
     JOIN_LOBBY,
     LAN_BATTLE,
@@ -20,7 +19,6 @@ enum class GameScreen {
 }
 
 enum class GameMode(val labelAr: String, val maxPlayers: Int) {
-    SOLO("لعب فردي", 1),
     TEAMS_2V2("فريق ضد فريق (2 ضد 2)", 4),
     FREE_FOR_ALL("الطور الحر (حتى 8 لاعبين)", 8),
     TEAMS("طور الفرق (3 ضد 3)", 6);
@@ -98,7 +96,7 @@ enum class PowerUpType(
     FLASH_BANG(
         "قنبلة صاعقة",
         "صاعقة",
-        "تعمي شاشات الخصوم وتشل الدرونات مؤقتاً",
+        "تعمي شاشات الخصوم داخل الغرفة مؤقتاً",
         2,
         0xFFFFFFFF,
         6500
@@ -269,167 +267,6 @@ data class FloatingHitText(
 )
 
 /**
- * فئات الدرونات الخمس المستوحاة من Light Wars AR داخل الغرفة ثلاثية الأبعاد بزاوية 360°.
- */
-enum class DroneClass(
-    val labelAr: String,
-    val baseHp: Int,
-    val baseShieldHp: Int,
-    val speedFactor: Float,
-    val fireDamage: Int,
-    val fireRateMs: Long,
-    val scoreValue: Int,
-    val lBucksDrop: Int,
-    val accentColorHex: Long
-) {
-    SCOUT("كشّاف", 70, 0, 1.38f, 8, 2500L, 80, 10, 0xFF00E5FF),
-    ASSAULT("هجومي", 110, 0, 1.0f, 12, 2100L, 100, 14, 0xFFFF7A00),
-    STRIKER("قنّاص", 95, 0, 0.86f, 20, 3100L, 130, 18, 0xFFFF2A4F),
-    BULWARK("مدرّع", 145, 95, 0.72f, 14, 2400L, 150, 22, 0xFF22C574),
-    HUNTER("صيّاد", 125, 0, 1.24f, 16, 1950L, 165, 25, 0xFFA855F7)
-}
-
-data class BossSpec(
-    val index: Int,
-    val waveTrigger: Int,
-    val nameAr: String,
-    val titleAr: String,
-    val hpBase: Int,
-    val shieldBase: Int,
-    val accentColorHex: Long,
-    val eyeColorHex: Long,
-    val lBucksReward: Int
-)
-
-/**
- * كتالوج الزعماء الـ 11 المستوحى من Light Wars AR (يبدأ أول زعيم في الموجة 5).
- */
-object SoloBossCatalog {
-    const val STANDARD_MAX_WAVE = 50
-    const val OVERCHARGE_MAX_WAVE = 100
-
-    val bosses: List<BossSpec> = listOf(
-        BossSpec(1, 5, "الحارس الحديدي", "درون حراسة ثقيل", 480, 120, 0xFFFF7A00, 0xFFFF2A4F, 60),
-        BossSpec(2, 10, "سيل النار", "قاذف دفعات متتابعة", 620, 160, 0xFFFF3B30, 0xFFFFD166, 75),
-        BossSpec(3, 15, "المفجّر", "مقاتلة قنابل بلازما", 760, 180, 0xFFF59E0B, 0xFFFF4D00, 90),
-        BossSpec(4, 20, "درع العاصفة", "زعيم مدرّع بحاجز طاقي", 880, 260, 0xFF10B981, 0xFF00F5D4, 110),
-        BossSpec(5, 25, "شبح الرادار", "صيّاد خفي سريع المراوغة", 980, 220, 0xFF06B6D4, 0xFF38BDF8, 125),
-        BossSpec(6, 30, "صاعقة الجو", "قنّاص عالي الجهد", 1120, 240, 0xFF3B82F6, 0xFFFFFFFF, 140),
-        BossSpec(7, 35, "المخلب القرمزي", "مهاجم مزدوج الفوهات", 1280, 280, 0xFFE11D48, 0xFFFFB703, 160),
-        BossSpec(8, 40, "النسر الكاسر", "منصة قصف جوي", 1460, 320, 0xFF8B5CF6, 0xFFFF2A6D, 185),
-        BossSpec(9, 45, "القلعة الطائرة", "طراد دروع متقدم", 1680, 420, 0xFF14B8A6, 0xFFFF9F1C, 210),
-        BossSpec(10, 50, "القائد الأعلى", "زعيم الموجة الخمسين", 1950, 500, 0xFFFFB800, 0xFFFF2A4F, 260),
-        BossSpec(11, 55, "سيد الشحن الفائق", "الزعيم الحادي عشر الأسطوري", 2300, 620, 0xFFD946EF, 0xFFFFFFFF, 350)
-    )
-
-    fun isBossWave(wave: Int): Boolean = wave >= 5 && wave % 5 == 0
-
-    fun bossForWave(wave: Int): BossSpec {
-        if (wave <= 50) {
-            val idx = ((wave / 5) - 1).coerceIn(0, 9)
-            return bosses[idx]
-        }
-        return bosses[10]
-    }
-}
-
-enum class RoomDropType(val labelAr: String, val colorHex: Long) {
-    PATCH("PATCH", 0xFF22C574),
-    L_BUCKS("L-Bucks", 0xFFFFC83D)
-}
-
-/**
- * إسقاط ثلاثي الأبعاد حقيقي في الغرفة (PATCH للعلاج أو عملة L-Bucks) قابل للتصويب أو اللمس.
- */
-data class RoomDrop(
-    val id: Long,
-    val type: RoomDropType,
-    val amount: Int,
-    val worldX: Float, // زاوية 360° (-π..+π)
-    val worldY: Float,
-    val zDepth: Float,
-    val createdAtMs: Long = System.currentTimeMillis(),
-    val expiresAtMs: Long = System.currentTimeMillis() + 14_000L,
-    val screenXNorm: Float = 0.5f,
-    val screenYNorm: Float = 0.5f,
-    val screenScale: Float = 1f,
-    val inView: Boolean = false
-)
-
-/**
- * مزايا نواة الزعيم (Boss-Core Perks) بعد هزيمة أي زعيم في الموجات 5، 10، 15...
- */
-enum class BossCorePerk(
-    val titleAr: String,
-    val descAr: String,
-    val colorHex: Long
-) {
-    FIREPOWER("قوة نيران +20%", "يزيد ضرر كل طلقة في هذه الجولة", 0xFFFF6B00),
-    VISOR_SHIELD("درع الواجهة +40", "يرفع سعة الدرع ويسرّع إعادة شحنه", 0xFF00E5FF),
-    RAPID_COOL("تبريد وتلقيم أسرع", "يخفض وقت التلقيم وحرارة السلاح 25%", 0xFF22C574),
-    COMPANION_DRONE("درون حليف", "يطلق النار معك تلقائياً داخل الغرفة", 0xFFFFC83D)
-}
-
-/**
- * درون ثلاثي الأبعاد داخل فضاء الغرفة الكامل 360° (World Space) مع إسقاط منظوري حسب العمق وزاوية دوران الكاميرا.
- */
-data class DroneTarget(
-    val id: Long,
-    val worldX: Float, // زاوية سمت 360° بالراديان (-π .. +π)
-    val worldY: Float, // -0.40 .. +0.30 (أعلى/أسفل الغرفة)
-    val zDepth: Float, // 0.30 (بعيد) .. 1.05 (قريب جداً)
-    val vx: Float,
-    val vy: Float,
-    val vz: Float,
-    val bankAngle: Float = 0f,
-    val pitchAngle: Float = 0f,
-    val hp: Int,
-    val maxHp: Int,
-    val isBoss: Boolean = false,
-    val hitFlashUntilMs: Long = 0L,
-    val stunnedUntilMs: Long = 0L,
-    val attackingUntilMs: Long = 0L,
-    val dodgingUntilMs: Long = 0L,
-    val hitWallFlashUntilMs: Long = 0L,
-    val aimedHoldMs: Long = 0L,
-    val phase: Float = 0f,
-    val screenXNorm: Float = 0.5f,
-    val screenYNorm: Float = 0.42f,
-    val floorScreenXNorm: Float = 0.5f,
-    val floorScreenYNorm: Float = 0.85f,
-    val altitudeRatio: Float = 0.5f,
-    val screenScale: Float = 1f,
-    val inView: Boolean = true,
-    val droneClass: DroneClass = DroneClass.ASSAULT,
-    val bossIndex: Int = 0,
-    val bossNameAr: String = "",
-    val shieldHp: Int = 0,
-    val maxShieldHp: Int = 0
-)
-
-/**
- * حطام درون مدمر يسقط بالجاذبية ويدور ثلاثي الأبعاد حتى يصطدم بأرضية الغرفة وينفجر.
- */
-data class DroneWreck(
-    val id: Long,
-    val worldX: Float,
-    val worldY: Float,
-    val zDepth: Float,
-    val vx: Float,
-    val vy: Float,
-    val vz: Float,
-    val rotationDeg: Float = 0f,
-    val spinSpeedDeg: Float = 260f,
-    val isBoss: Boolean = false,
-    val screenXNorm: Float = 0.5f,
-    val screenYNorm: Float = 0.45f,
-    val floorScreenXNorm: Float = 0.5f,
-    val floorScreenYNorm: Float = 0.85f,
-    val screenScale: Float = 1f,
-    val inView: Boolean = true
-)
-
-/**
  * موقع لاعب خصم افتراضي في فضاء الغرفة للشبكة المحلية (مع كشف اللون المباشر من الكاميرا).
  */
 data class LanRoomMarker(
@@ -485,8 +322,6 @@ data class MatchResultSummary(
     val localPlayerId: String,
     val xpEarned: Int,
     val lootBoxEarnedRarity: LootRarity?,
-    val soloWaveReached: Int = 0,
-    val soloScore: Int = 0,
     val leveledUp: Boolean = false
 )
 
@@ -554,7 +389,7 @@ object LightWarsCatalog {
             damage = 10, rpm = 750, magazineSize = 40, reloadMs = 1850, fireMode = FireMode.AUTO,
             visualType = WeaponVisualType.LOCUST_SMG, heatPerShot = 0.036f, coolRatePerSec = 0.35f,
             soundType = BlasterSoundType.SMG, bulletColorHex = 0xFFFFC857, spreadNorm = 0.020f, recoilKickAmount = 0.34f,
-            featureAr = "مخزن ضخم 40 طلقة لإمطار الدرونات"
+            featureAr = "مخزن ضخم 40 طلقة لإمطار الخصوم"
         ),
         BlasterLoadoutItem(
             id = "mantis", nameAr = "مانتيس", category = WeaponCategory.SMG, rarity = LootRarity.EPIC,
@@ -754,7 +589,6 @@ data class GameUiState(
     // توجيه كاميرا الغرفة ثلاثية الأبعاد (من مستشعر الدوران الأفقي الحقيقي أو السحب)
     val roomYaw: Float = 0f,
     val roomPitch: Float = 0f,
-    val aimedDroneId: Long? = null,
     val aimedLanEnemyId: String? = null,
     val aimedLanSlotNumber: Int = 0,
     val personSight: PersonSightResult = PersonSightResult(),
@@ -765,29 +599,7 @@ data class GameUiState(
     val hitBeaconAlpha: Float = 0f,
     val outfitCaptured: Boolean = false,
     val latestLiveOutfitSig: String = "",
-
-    // الطور الفردي (درونات ثلاثية الأبعاد داخل الغرفة الكاملة 360°)
-    val soloWave: Int = 1,
-    val soloScore: Int = 0,
-    val soloHp: Int = 200,
-    val soloMaxHp: Int = 200,
-    val soloTimeRemainingSec: Int = 180,
-    val soloDrones: List<DroneTarget> = emptyList(),
-    val activeWrecks: List<DroneWreck> = emptyList(),
-    val soloBossActive: Boolean = false,
     val lBucks: Int = 0,
-    val visorShield: Int = 100,
-    val visorShieldMax: Int = 100,
-    val soloDrops: List<RoomDrop> = emptyList(),
-    val pendingBossCoreChoices: List<BossCorePerk> = emptyList(),
-    val activeBossCorePerks: List<BossCorePerk> = emptyList(),
-    val soloOverchargeWave: Boolean = false,
-    val helperDroneActive: Boolean = false,
-    val helperDroneWorldX: Float = -0.36f,
-    val helperDroneWorldY: Float = -0.10f,
-    val helperDroneScreenX: Float = 0.22f,
-    val helperDroneScreenY: Float = 0.36f,
-    val helperDroneInView: Boolean = false,
     val lastHitTakenMs: Long = 0L,
 
     // الشبكة المحلية

@@ -22,8 +22,6 @@ import com.example.data.AttachmentSlot
 import com.example.data.BlasterCustomization
 import com.example.data.BulletProjectile
 import com.example.data.DiscoveredRoom
-import com.example.data.DroneTarget
-import com.example.data.DroneWreck
 import com.example.data.FireMode
 import com.example.data.FloatingHitText
 import com.example.data.FriendItem
@@ -42,15 +40,10 @@ import com.example.data.MatchConfig
 import com.example.data.MatchResultSummary
 import com.example.data.PersonSightResult
 import com.example.data.PlayerState
-import com.example.data.BossCorePerk
-import com.example.data.DroneClass
 import com.example.data.PowerUpType
 import com.example.data.ReticleTargetStatus
-import com.example.data.RoomDrop
-import com.example.data.RoomDropType
 import com.example.data.SeasonPassCatalog
 import com.example.data.SeasonRewardType
-import com.example.data.SoloBossCatalog
 import com.example.data.Team
 import com.example.network.LanNetworkManager
 import com.example.tracking.HitFlashBeacon
@@ -115,7 +108,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
 
     private val idCounter = AtomicLong(1L)
     private var lastShotMs = 0L
-    private var soloLoopJob: Job? = null
     private var lanHostTickJob: Job? = null
     private var lanMarkerJob: Job? = null
     private var fxLoopJob: Job? = null
@@ -261,7 +253,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
 
     fun navigateHome() {
         soundEngine.playUiClick()
-        stopSoloGame()
         stopLanHostLoop()
         stopLanMarkerLoop()
         reloadJob?.cancel()
@@ -280,7 +271,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
                 discoveredRooms = emptyList(),
                 connectionStatusMessage = null,
                 countdownValue = 0,
-                aimedDroneId = null,
                 aimedLanEnemyId = null,
                 activeBullets = emptyList(),
                 activeImpacts = emptyList(),
@@ -316,39 +306,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
                 delay(33L)
                 val now = System.currentTimeMillis()
                 var playExplosion = false
-                var playTakeHit = false
 
                 _uiState.update { state ->
                     val blaster = state.selectedBlaster
-                    val hasRapidCool = BossCorePerk.RAPID_COOL in state.activeBossCorePerks
-                    val coolBoost = if (hasRapidCool) 1.28f else 1f
-                    val coolStep = blaster.coolRatePerSec * coolBoost * dtSec * (if (state.isOverheated) 1.35f else 1f)
+                    val coolStep = blaster.coolRatePerSec * dtSec * (if (state.isOverheated) 1.35f else 1f)
                     val newHeat = (state.heat - coolStep).coerceAtLeast(0f)
                     val stillOverheated = state.isOverheated && newHeat > 0.08f
                     val newRecoil = (state.recoilKick - 0.16f).coerceAtLeast(0f)
                     val newMuzzle = (state.muzzleFlashAlpha - 0.34f).coerceAtLeast(0f)
-                    var newDamageFlash = (state.damageFlashAlpha - 0.055f).coerceAtLeast(0f)
+                    val newDamageFlash = (state.damageFlashAlpha - 0.055f).coerceAtLeast(0f)
                     val newHitBeacon = (state.hitBeaconAlpha - 0.14f).coerceAtLeast(0f)
                     val newHitMarker = (state.hitMarkerAlpha - 0.095f).coerceAtLeast(0f)
-                    var newSoloHp = state.soloHp
-                    var newVisorShield = state.visorShield
-                    var newLastHitMs = state.lastHitTakenMs
 
-                    // تحريك الرصاص الفيزيائي ومقذوفات الدرونات القادمة نحو اللاعب (درع الواجهة يمتص الضرر أولاً!)
+                    // تحريك المقذوفات الفيزيائية وإنتاج آثار الارتطام
                     val newImpacts = mutableListOf<ImpactEffect>()
                     val activeBullets = ArrayList<BulletProjectile>(state.activeBullets.size)
                     for (b in state.activeBullets) {
                         val nextP = b.progress + b.speedPerSec * dtSec
                         if (nextP >= 1f) {
-                            if (b.isEnemy && state.screen == GameScreen.SOLO_BATTLE && state.pendingBossCoreChoices.isEmpty()) {
-                                val absorbed = newVisorShield.coerceAtMost(b.enemyDamage)
-                                newVisorShield -= absorbed
-                                val overflow = (b.enemyDamage - absorbed).coerceAtLeast(0)
-                                newSoloHp = (newSoloHp - overflow).coerceAtLeast(0)
-                                newLastHitMs = now
-                                newDamageFlash = if (overflow > 0) 0.78f else 0.38f
-                                playTakeHit = true
-                            }
                             newImpacts.add(
                                 ImpactEffect(
                                     id = idCounter.incrementAndGet(),
@@ -364,15 +339,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
                         } else {
                             activeBullets.add(b.copy(progress = nextP))
                         }
-                    }
-
-                    // إعادة شحن درع الواجهة تلقائياً بعد 2.6 ثانية من تجنب الإصابات
-                    if (state.screen == GameScreen.SOLO_BATTLE &&
-                        newVisorShield < state.visorShieldMax &&
-                        now - newLastHitMs >= 2600L
-                    ) {
-                        val regenPerSec = if (BossCorePerk.VISOR_SHIELD in state.activeBossCorePerks) 28f else 18f
-                        newVisorShield = (newVisorShield + (regenPerSec * dtSec).coerceAtLeast(0.7f)).toInt().coerceAtMost(state.visorShieldMax)
                     }
 
                     val maxImpacts = if (state.lowPowerMode) 10 else 28
@@ -392,9 +358,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
                         newDamageFlash == state.damageFlashAlpha &&
                         newHitBeacon == state.hitBeaconAlpha &&
                         newHitMarker == state.hitMarkerAlpha &&
-                        newSoloHp == state.soloHp &&
-                        newVisorShield == state.visorShield &&
-                        newLastHitMs == state.lastHitTakenMs &&
                         activeBullets.size == state.activeBullets.size &&
                         newImpacts.isEmpty() &&
                         keptImpacts.size == state.activeImpacts.size &&
@@ -409,9 +372,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
                         damageFlashAlpha = newDamageFlash,
                         hitBeaconAlpha = newHitBeacon,
                         hitMarkerAlpha = newHitMarker,
-                        soloHp = newSoloHp,
-                        visorShield = newVisorShield,
-                        lastHitTakenMs = newLastHitMs,
                         activeBullets = cappedBullets,
                         activeImpacts = keptImpacts,
                         floatingTexts = freshTexts,
@@ -420,7 +380,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
                 }
 
                 if (playExplosion) soundEngine.playExplosion()
-                if (playTakeHit) soundEngine.playTakeDamage()
             }
         }
     }
@@ -462,19 +421,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         gyroAccumPitch = 0f
         soundEngine.playUiClick()
         _uiState.update { state ->
-            val updatedDrones = if (state.screen == GameScreen.SOLO_BATTLE) {
-                projectDrones(state.soloDrones, 0f, 0f)
-            } else state.soloDrones
-            val updatedDrops = if (state.screen == GameScreen.SOLO_BATTLE) {
-                projectDrops(state.soloDrops, 0f, 0f)
-            } else state.soloDrops
-            state.copy(
-                roomYaw = 0f,
-                roomPitch = 0f,
-                soloDrones = updatedDrones,
-                soloDrops = updatedDrops,
-                aimedDroneId = if (state.screen == GameScreen.SOLO_BATTLE) findAimedDrone(updatedDrones)?.id else null
-            )
+            state.copy(roomYaw = 0f, roomPitch = 0f)
         }
     }
 
@@ -502,7 +449,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null || !_uiState.value.gyroAimEnabled) return
         val s = _uiState.value
-        if (s.screen != GameScreen.SOLO_BATTLE && s.screen != GameScreen.LAN_BATTLE) return
+        if (s.screen != GameScreen.LAN_BATTLE) return
 
         val (newYaw, newPitch) = when (event.sensor.type) {
             Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR -> {
@@ -550,23 +497,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         }
 
         _uiState.update { state ->
-            val updatedDrones = if (state.screen == GameScreen.SOLO_BATTLE) {
-                projectDrones(state.soloDrones, newYaw, newPitch)
-            } else state.soloDrones
-            val updatedWrecks = if (state.screen == GameScreen.SOLO_BATTLE) {
-                projectWrecks(state.activeWrecks, newYaw, newPitch)
-            } else state.activeWrecks
-            val updatedDrops = if (state.screen == GameScreen.SOLO_BATTLE) {
-                projectDrops(state.soloDrops, newYaw, newPitch)
-            } else state.soloDrops
-            state.copy(
-                roomYaw = newYaw,
-                roomPitch = newPitch,
-                soloDrones = updatedDrones,
-                activeWrecks = updatedWrecks,
-                soloDrops = updatedDrops,
-                aimedDroneId = if (state.screen == GameScreen.SOLO_BATTLE) findAimedDrone(updatedDrones)?.id else state.aimedDroneId
-            )
+            state.copy(roomYaw = newYaw, roomPitch = newPitch)
         }
     }
 
@@ -578,23 +509,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         val newYaw = wrapAngleRad((latestRawYaw - (anchorRawYaw ?: latestRawYaw)) + manualYawOffset)
         val newPitch = ((latestRawPitch - (anchorRawPitch ?: latestRawPitch)) + manualPitchOffset).coerceIn(-0.85f, 0.85f)
         _uiState.update { state ->
-            val updatedDrones = if (state.screen == GameScreen.SOLO_BATTLE) {
-                projectDrones(state.soloDrones, newYaw, newPitch)
-            } else state.soloDrones
-            val updatedWrecks = if (state.screen == GameScreen.SOLO_BATTLE) {
-                projectWrecks(state.activeWrecks, newYaw, newPitch)
-            } else state.activeWrecks
-            val updatedDrops = if (state.screen == GameScreen.SOLO_BATTLE) {
-                projectDrops(state.soloDrops, newYaw, newPitch)
-            } else state.soloDrops
-            state.copy(
-                roomYaw = newYaw,
-                roomPitch = newPitch,
-                soloDrones = updatedDrones,
-                activeWrecks = updatedWrecks,
-                soloDrops = updatedDrops,
-                aimedDroneId = if (state.screen == GameScreen.SOLO_BATTLE) findAimedDrone(updatedDrones)?.id else state.aimedDroneId
-            )
+            state.copy(roomYaw = newYaw, roomPitch = newPitch)
         }
     }
 
@@ -711,15 +626,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         val state = _uiState.value
         val blaster = state.selectedBlaster
         if (state.isReloading || state.ammoInMag >= blaster.magazineSize) return
-        if (state.screen != GameScreen.SOLO_BATTLE && state.screen != GameScreen.LAN_BATTLE) return
+        if (state.screen != GameScreen.LAN_BATTLE) return
 
         soundEngine.playReload()
         _uiState.update { it.copy(isReloading = true, reloadProgress = 0f) }
 
         reloadJob?.cancel()
         reloadJob = viewModelScope.launch {
-            val rapidMul = if (BossCorePerk.RAPID_COOL in _uiState.value.activeBossCorePerks) 0.75f else 1.0f
-            val totalMs = (blaster.reloadMs * rapidMul).toLong().coerceAtLeast(420L)
+            val totalMs = blaster.reloadMs.coerceAtLeast(420L)
             var elapsed = 0L
             val step = 40L
             while (elapsed < totalMs) {
@@ -772,916 +686,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         return leveledUp to awardedRarity
     }
 
-    // ========================== الطور الفردي (درونات ثلاثية الأبعاد داخل الغرفة) ==========================
-
-    fun startSoloMatch() {
-        soundEngine.playUiClick()
-        stopSoloGame()
-        reloadJob?.cancel()
-        registerGyro()
-        val weapon = _uiState.value.selectedBlaster
-        val drones = projectDrones(spawnWaveDrones(1), 0f, 0f)
-        _uiState.update {
-            it.copy(
-                screen = GameScreen.SOLO_BATTLE,
-                soloWave = 1,
-                soloScore = 0,
-                soloHp = 250,
-                soloMaxHp = 250,
-                visorShield = 100,
-                visorShieldMax = 100,
-                soloDrops = emptyList(),
-                pendingBossCoreChoices = emptyList(),
-                activeBossCorePerks = emptyList(),
-                soloOverchargeWave = false,
-                helperDroneActive = false,
-                lastHitTakenMs = 0L,
-                soloTimeRemainingSec = 360,
-                soloDrones = drones,
-                activeWrecks = emptyList(),
-                soloBossActive = false,
-                ammoInMag = weapon.magazineSize,
-                isReloading = false,
-                reloadProgress = 0f,
-                heat = 0f,
-                isOverheated = false,
-                muzzleFlashAlpha = 0f,
-                roomYaw = 0f,
-                roomPitch = 0f,
-                aimedDroneId = findAimedDrone(drones)?.id,
-                powerUpCharges = buildStartingCharges(),
-                powerUpCooldownUntil = emptyMap(),
-                activeBullets = emptyList(),
-                activeImpacts = emptyList(),
-                floatingTexts = emptyList(),
-                killFeed = emptyList(),
-                countdownValue = 3
-            )
-        }
-
-        countdownJob?.cancel()
-        countdownJob = viewModelScope.launch {
-            for (c in 3 downTo 1) {
-                soundEngine.playCountdown(false)
-                _uiState.update { it.copy(countdownValue = c) }
-                delay(820)
-            }
-            soundEngine.playCountdown(true)
-            _uiState.update { it.copy(countdownValue = 0) }
-            runSoloLoop()
-        }
-    }
-
-    private fun projectDrones(drones: List<DroneTarget>, roomYaw: Float, roomPitch: Float): List<DroneTarget> {
-        val roomFloorY = 0.48f
-        val tanHalfHori = tan(0.56f) // ~64° مجال رؤية أفقي مطابق لكاميرا التابلت والهاتف
-        val tanHalfVert = tan(0.38f) // ~43° مجال رؤية عمودي
-        return drones.map { d ->
-            val relYaw = wrapAngleRad(d.worldX - roomYaw)
-            val relPitch = (d.worldY - roomPitch)
-            val frontFacing = abs(relYaw) < 1.25f
-
-            val sxRaw = if (frontFacing) {
-                RETICLE_CENTER_X + (tan(relYaw.coerceIn(-1.18f, 1.18f)) / tanHalfHori) * 0.50f
-            } else {
-                if (relYaw > 0f) 1.35f else -0.35f
-            }
-            val syRaw = RETICLE_CENTER_Y + (tan(relPitch.coerceIn(-0.95f, 0.95f)) / tanHalfVert) * 0.50f
-            val floorRelPitch = (roomFloorY - roomPitch).coerceIn(-0.95f, 0.95f)
-            val fy = (RETICLE_CENTER_Y + (tan(floorRelPitch) / tanHalfVert) * 0.48f).coerceIn(0.54f, 0.96f)
-            val alt = ((roomFloorY - d.worldY) / 0.85f).coerceIn(0.10f, 1.0f)
-            val scale = (0.44f + d.zDepth * 0.88f).coerceIn(0.38f, 1.42f)
-            val inView = frontFacing && sxRaw in -0.06f..1.06f && syRaw in -0.05f..1.05f
-            d.copy(
-                screenXNorm = if (inView) sxRaw else relYaw.coerceIn(-1f, 1f).let { if (it >= 0f) 0.96f else 0.04f },
-                screenYNorm = if (inView) syRaw else syRaw.coerceIn(0.18f, 0.82f),
-                floorScreenXNorm = sxRaw.coerceIn(-0.1f, 1.1f),
-                floorScreenYNorm = fy,
-                altitudeRatio = alt,
-                screenScale = scale,
-                inView = inView
-            )
-        }
-    }
-
-    private fun projectWrecks(wrecks: List<DroneWreck>, roomYaw: Float, roomPitch: Float): List<DroneWreck> {
-        val roomFloorY = 0.48f
-        val tanHalfHori = tan(0.56f)
-        val tanHalfVert = tan(0.38f)
-        return wrecks.map { w ->
-            val relYaw = wrapAngleRad(w.worldX - roomYaw)
-            val relPitch = (w.worldY - roomPitch)
-            val frontFacing = abs(relYaw) < 1.25f
-            val sx = if (frontFacing) RETICLE_CENTER_X + (tan(relYaw.coerceIn(-1.18f, 1.18f)) / tanHalfHori) * 0.50f else -1f
-            val sy = RETICLE_CENTER_Y + (tan(relPitch.coerceIn(-0.95f, 0.95f)) / tanHalfVert) * 0.50f
-            val fy = (RETICLE_CENTER_Y + (tan((roomFloorY - roomPitch).coerceIn(-0.95f, 0.95f)) / tanHalfVert) * 0.48f).coerceIn(0.54f, 0.96f)
-            val scale = (0.44f + w.zDepth * 0.88f).coerceIn(0.38f, 1.42f)
-            w.copy(
-                screenXNorm = sx,
-                screenYNorm = sy,
-                floorScreenXNorm = sx,
-                floorScreenYNorm = fy,
-                screenScale = scale,
-                inView = frontFacing && sx in -0.15f..1.15f && sy in -0.10f..1.10f
-            )
-        }
-    }
-
-    private fun projectDrops(drops: List<RoomDrop>, roomYaw: Float, roomPitch: Float): List<RoomDrop> {
-        val tanHalfHori = tan(0.56f)
-        val tanHalfVert = tan(0.38f)
-        return drops.map { d ->
-            val relYaw = wrapAngleRad(d.worldX - roomYaw)
-            val relPitch = d.worldY - roomPitch
-            val frontFacing = abs(relYaw) < 1.25f
-            val sx = if (frontFacing) RETICLE_CENTER_X + (tan(relYaw.coerceIn(-1.18f, 1.18f)) / tanHalfHori) * 0.50f else -1f
-            val sy = RETICLE_CENTER_Y + (tan(relPitch.coerceIn(-0.95f, 0.95f)) / tanHalfVert) * 0.50f
-            val scale = (0.55f + d.zDepth * 0.65f).coerceIn(0.5f, 1.25f)
-            d.copy(
-                screenXNorm = if (frontFacing) sx else if (relYaw >= 0f) 0.96f else 0.04f,
-                screenYNorm = sy.coerceIn(0.16f, 0.84f),
-                screenScale = scale,
-                inView = frontFacing && sx in 0.02f..0.98f && sy in 0.08f..0.92f
-            )
-        }
-    }
-
-    fun collectRoomDrop(dropId: Long) {
-        val state = _uiState.value
-        val drop = state.soloDrops.find { it.id == dropId } ?: return
-        val remaining = state.soloDrops.filterNot { it.id == dropId }
-        when (drop.type) {
-            RoomDropType.PATCH -> {
-                val nextHp = (state.soloHp + drop.amount).coerceAtMost(state.soloMaxHp)
-                val nextShield = (state.visorShield + 45).coerceAtMost(state.visorShieldMax)
-                soundEngine.playCooldown()
-                _uiState.update {
-                    it.copy(
-                        soloDrops = remaining,
-                        soloHp = nextHp,
-                        visorShield = nextShield,
-                        floatingTexts = it.floatingTexts + FloatingHitText(
-                            idCounter.incrementAndGet(),
-                            "+${drop.amount} PATCH",
-                            drop.screenXNorm.coerceIn(0.15f, 0.85f),
-                            drop.screenYNorm.coerceIn(0.18f, 0.78f),
-                            0xFF22C574
-                        ),
-                        killFeed = (listOf(KillFeedEntry(idCounter.incrementAndGet(), "تم التقاط PATCH (+${drop.amount} صحة ودرع)", 0xFF22C574)) + it.killFeed).take(4)
-                    )
-                }
-            }
-            RoomDropType.L_BUCKS -> {
-                prefs.lBucks += drop.amount
-                soundEngine.playHitConfirm()
-                _uiState.update {
-                    it.copy(
-                        soloDrops = remaining,
-                        lBucks = prefs.lBucks,
-                        floatingTexts = it.floatingTexts + FloatingHitText(
-                            idCounter.incrementAndGet(),
-                            "+${drop.amount} L-Bucks",
-                            drop.screenXNorm.coerceIn(0.15f, 0.85f),
-                            drop.screenYNorm.coerceIn(0.18f, 0.78f),
-                            0xFFFFC83D
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    fun selectBossCorePerk(perk: BossCorePerk) {
-        val state = _uiState.value
-        if (perk !in state.pendingBossCoreChoices) return
-        soundEngine.playUiClick()
-        var nextShieldMax = state.visorShieldMax
-        var nextShield = state.visorShield
-        var helperOn = state.helperDroneActive
-        when (perk) {
-            BossCorePerk.VISOR_SHIELD -> {
-                nextShieldMax += 40
-                nextShield = nextShieldMax
-            }
-            BossCorePerk.COMPANION_DRONE -> helperOn = true
-            else -> Unit
-        }
-        _uiState.update {
-            it.copy(
-                pendingBossCoreChoices = emptyList(),
-                activeBossCorePerks = it.activeBossCorePerks + perk,
-                visorShieldMax = nextShieldMax,
-                visorShield = nextShield,
-                helperDroneActive = helperOn,
-                killFeed = (listOf(KillFeedEntry(idCounter.incrementAndGet(), "تم تفعيل نواة الزعيم: ${perk.titleAr}", perk.colorHex)) + it.killFeed).take(4)
-            )
-        }
-    }
-
-    private fun findAimedDrone(drones: List<DroneTarget>): DroneTarget? {
-        // تصويب صارم مع حجم إصابة عادل لملاحقة الدرونات المتحركة في الغرفة
-        return drones
-            .filter { it.inView }
-            .filter { d ->
-                val hitR = (if (d.isBoss) 0.132f else 0.088f) * d.screenScale
-                hypot(d.screenXNorm - RETICLE_CENTER_X, d.screenYNorm - RETICLE_CENTER_Y) <= hitR
-            }
-            .maxByOrNull { it.zDepth }
-    }
-
-    private fun runSoloLoop() {
-        soloLoopJob?.cancel()
-        soloLoopJob = viewModelScope.launch {
-            var tickAccumMs = 0L
-            var secAccumMs = 0L
-            var droneFireAccumMs = 0L
-            var helperFireAccumMs = 0L
-            val dtMs = 36L
-            val dtSec = dtMs / 1000f
-            val roomFloorY = 0.46f
-
-            while (true) {
-                delay(dtMs)
-                tickAccumMs += dtMs
-                val now = System.currentTimeMillis()
-                val s = _uiState.value
-                if (s.screen != GameScreen.SOLO_BATTLE) break
-                // إيقاف تقدم الموجات وإطلاق الأعداء أثناء اختيار ميزة نواة الزعيم
-                if (s.pendingBossCoreChoices.isNotEmpty()) continue
-
-                secAccumMs += dtMs
-                droneFireAccumMs += dtMs
-                helperFireAccumMs += dtMs
-
-                val wallImpacts = mutableListOf<ImpactEffect>()
-                val prevAimedId = s.aimedDroneId
-
-                // 1) حركة الدرونات داخل فضاء الغرفة الكامل 360° (بدون حبسها أمام الكاميرا فقط!)
-                val stepList = s.soloDrones.map { d ->
-                    val stunned = now < d.stunnedUntilMs
-                    val speedMul = (if (stunned) 0.22f else if (now < d.dodgingUntilMs) 1.65f else 1f) * d.droneClass.speedFactor
-                    var vx = d.vx
-                    var vy = d.vy
-                    var vz = d.vz
-                    var wallFlash = d.hitWallFlashUntilMs
-                    var dodgeUntil = d.dodgingUntilMs
-                    var aimedHold = if (prevAimedId == d.id && !stunned) d.aimedHoldMs + dtMs else (d.aimedHoldMs - dtMs * 2).coerceAtLeast(0L)
-
-                    if (stunned) {
-                        vy = (vy + 0.35f * dtSec).coerceAtMost(0.28f)
-                    } else if (aimedHold >= (if (d.droneClass == DroneClass.SCOUT || d.droneClass == DroneClass.HUNTER) 320L else 440L) && now >= dodgeUntil) {
-                        val dodgeSign = if (Random.nextBoolean()) 1f else -1f
-                        vx = dodgeSign * (if (d.isBoss) 0.34f else 0.56f)
-                        vz = (Random.nextFloat() * 0.24f - 0.12f)
-                        dodgeUntil = now + 480L
-                        aimedHold = 0L
-                    } else if (now >= dodgeUntil) {
-                        val maxSpeed = (if (d.isBoss) 0.24f else 0.36f) * d.droneClass.speedFactor
-                        if (kotlin.math.abs(vx) > maxSpeed) vx *= 0.96f
-                        if (kotlin.math.abs(vy) > 0.12f) vy *= 0.95f
-                    }
-
-                    // التفاف كامل 360° حول اللاعب في الغرفة الحقيقية (-π .. +π)
-                    val wx = wrapAngleRad(d.worldX + vx * dtSec * speedMul)
-                    var wy = d.worldY + vy * dtSec * speedMul + sin((tickAccumMs / 520.0) + d.phase).toFloat() * (if (stunned) 0.0005f else 0.0020f)
-                    var wz = d.zDepth + vz * dtSec * speedMul
-
-                    var bounced = false
-                    val floorLimit = if (stunned) 0.36f else 0.24f
-                    if (wy < -0.34f || wy > floorLimit) {
-                        vy = -vy * (if (stunned) 0.4f else 0.9f)
-                        wy = wy.coerceIn(-0.34f, floorLimit)
-                        bounced = true
-                    }
-                    if (wz < 0.34f || wz > 0.98f) {
-                        vz = -vz * 0.92f
-                        wz = wz.coerceIn(0.34f, 0.98f)
-                        bounced = true
-                    }
-                    if (bounced && d.inView) {
-                        wallFlash = now + 180L
-                        wallImpacts.add(
-                            ImpactEffect(
-                                id = idCounter.incrementAndGet(),
-                                xNorm = d.screenXNorm.coerceIn(0.05f, 0.95f),
-                                yNorm = d.screenYNorm.coerceIn(0.10f, 0.88f),
-                                isExplosion = false,
-                                isHitTarget = false,
-                                colorHex = 0xFFFFD166,
-                                createdAtMs = now
-                            )
-                        )
-                    }
-
-                    val targetBank = (vx * 60f).coerceIn(-22f, 22f)
-                    val targetPitch = ((vz * 42f) + (vy * 35f)).coerceIn(-16f, 16f)
-                    d.copy(
-                        worldX = wx,
-                        worldY = wy,
-                        zDepth = wz,
-                        vx = vx,
-                        vy = vy,
-                        vz = vz,
-                        bankAngle = d.bankAngle + (targetBank - d.bankAngle) * 0.16f,
-                        pitchAngle = d.pitchAngle + (targetPitch - d.pitchAngle) * 0.15f,
-                        hitWallFlashUntilMs = wallFlash,
-                        dodgingUntilMs = dodgeUntil,
-                        aimedHoldMs = aimedHold
-                    )
-                }.toMutableList()
-
-                // 2) تباعد ومنع تداخل الدرونات عبر التفاف زاوية 360° الصحيح
-                for (i in 0 until stepList.size) {
-                    for (j in i + 1 until stepList.size) {
-                        val a = stepList[i]
-                        val b = stepList[j]
-                        val dx = wrapAngleRad(b.worldX - a.worldX)
-                        val dy = b.worldY - a.worldY
-                        val dz = (b.zDepth - a.zDepth) * 0.75f
-                        val dist = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.001f)
-                        val minDist = if (a.isBoss || b.isBoss) 0.44f else 0.31f
-                        if (dist < minDist) {
-                            val nx = dx / dist
-                            val ny = dy / dist
-                            val push = (minDist - dist) * 0.55f
-                            stepList[i] = a.copy(
-                                worldX = wrapAngleRad(a.worldX - nx * push * 0.45f),
-                                worldY = (a.worldY - ny * push * 0.35f).coerceIn(-0.34f, 0.28f),
-                                vx = (a.vx - nx * 0.22f).coerceIn(-0.55f, 0.55f)
-                            )
-                            stepList[j] = b.copy(
-                                worldX = wrapAngleRad(b.worldX + nx * push * 0.45f),
-                                worldY = (b.worldY + ny * push * 0.35f).coerceIn(-0.34f, 0.28f),
-                                vx = (b.vx + nx * 0.22f).coerceIn(-0.55f, 0.55f)
-                            )
-                        }
-                    }
-                }
-
-                // 3) فيزياء سقوط حطام الدرونات المدمرة بالجاذبية وانفجارها على الأرضية
-                val nextWrecks = mutableListOf<DroneWreck>()
-                var wreckExploded = false
-                for (w in s.activeWrecks) {
-                    val wy = w.worldY + w.vy * dtSec
-                    val wx = wrapAngleRad(w.worldX + w.vx * dtSec)
-                    val wz = (w.zDepth + w.vz * dtSec).coerceIn(0.32f, 0.98f)
-                    val nextVy = w.vy + 1.55f * dtSec
-                    if (wy >= roomFloorY) {
-                        wreckExploded = true
-                        wallImpacts.add(
-                            ImpactEffect(
-                                id = idCounter.incrementAndGet(),
-                                xNorm = w.floorScreenXNorm.coerceIn(0.06f, 0.94f),
-                                yNorm = w.floorScreenYNorm.coerceIn(0.45f, 0.95f),
-                                isExplosion = true,
-                                isHitTarget = true,
-                                colorHex = 0xFFFF6B00,
-                                createdAtMs = now
-                            )
-                        )
-                    } else {
-                        nextWrecks.add(
-                            w.copy(
-                                worldX = wx,
-                                worldY = wy,
-                                zDepth = wz,
-                                vy = nextVy,
-                                rotationDeg = w.rotationDeg + w.spinSpeedDeg * dtSec
-                            )
-                        )
-                    }
-                }
-                if (wreckExploded) soundEngine.playExplosion()
-
-                // 4) الدرون الحليف (Companion Drone) يدور حول اللاعب ويطلق النار تلقائياً
-                var helperWx = s.helperDroneWorldX
-                var helperWy = s.helperDroneWorldY
-                var helperSx = s.helperDroneScreenX
-                var helperSy = s.helperDroneScreenY
-                var helperInView = false
-                val newHelperBullets = mutableListOf<BulletProjectile>()
-                var nextScore = s.soloScore
-                var waveFeed = s.killFeed
-                var activeDrops = s.soloDrops.filter { now < it.expiresAtMs }
-
-                if (s.helperDroneActive) {
-                    helperWx = wrapAngleRad(s.roomYaw - 0.36f + sin(tickAccumMs / 950.0).toFloat() * 0.14f)
-                    helperWy = -0.11f + sin(tickAccumMs / 650.0).toFloat() * 0.04f
-                    val relYaw = wrapAngleRad(helperWx - s.roomYaw)
-                    helperSx = (RETICLE_CENTER_X + (tan(relYaw.coerceIn(-1.1f, 1.1f)) / tan(0.56f)) * 0.50f).coerceIn(0.08f, 0.92f)
-                    helperSy = (RETICLE_CENTER_Y + (tan((helperWy - s.roomPitch).coerceIn(-0.8f, 0.8f)) / tan(0.38f)) * 0.50f).coerceIn(0.18f, 0.72f)
-                    helperInView = true
-
-                    if (helperFireAccumMs >= 1100L && stepList.isNotEmpty()) {
-                        helperFireAccumMs = 0L
-                        val targetIdx = stepList.indices.minByOrNull { abs(wrapAngleRad(stepList[it].worldX - s.roomYaw)) }
-                        if (targetIdx != null) {
-                            val target = stepList[targetIdx]
-                            val dmg = 18
-                            newHelperBullets.add(
-                                BulletProjectile(
-                                    id = idCounter.incrementAndGet(),
-                                    startXNorm = helperSx,
-                                    startYNorm = helperSy,
-                                    targetXNorm = target.screenXNorm.coerceIn(0.06f, 0.94f),
-                                    targetYNorm = target.screenYNorm.coerceIn(0.12f, 0.86f),
-                                    speedPerSec = 5.5f,
-                                    colorHex = 0xFFFFC83D,
-                                    sizeDp = 4f,
-                                    didHit = true
-                                )
-                            )
-                            val remShield = (target.shieldHp - dmg).coerceAtLeast(0)
-                            val hpDmg = (dmg - target.shieldHp).coerceAtLeast(0)
-                            val remHp = target.hp - hpDmg
-                            if (remHp <= 0) {
-                                stepList.removeAt(targetIdx)
-                                nextScore += target.droneClass.scoreValue
-                                activeDrops = activeDrops + spawnDropsForDrone(target, now)
-                                nextWrecks.add(createWreckFromDrone(target))
-                            } else {
-                                stepList[targetIdx] = target.copy(shieldHp = remShield, hp = remHp, hitFlashUntilMs = now + 110L)
-                            }
-                        }
-                    }
-                }
-
-                var projected = projectDrones(stepList, s.roomYaw, s.roomPitch)
-                val projectedWrecks = projectWrecks(nextWrecks, s.roomYaw, s.roomPitch)
-                val newEnemyBullets = mutableListOf<BulletProjectile>()
-
-                // 5) إطلاق مقذوف بلازما/رصاص من الدرونات المرئية أو القريبة
-                val activeUnstunned = projected.filter { now >= it.stunnedUntilMs && it.inView }
-                val fireInterval = if (s.soloBossActive) 1500L else (2450L - s.soloWave * 30L).coerceAtLeast(980L)
-
-                if (droneFireAccumMs >= fireInterval && activeUnstunned.isNotEmpty()) {
-                    droneFireAccumMs = 0L
-                    val attacker = activeUnstunned.random()
-                    val dmg = if (attacker.isBoss) (18 + s.soloWave / 4).coerceAtMost(36) else (attacker.droneClass.fireDamage + s.soloWave / 5).coerceAtMost(30)
-                    newEnemyBullets.add(
-                        BulletProjectile(
-                            id = idCounter.incrementAndGet(),
-                            startXNorm = attacker.screenXNorm.coerceIn(0.05f, 0.95f),
-                            startYNorm = (attacker.screenYNorm + 0.04f).coerceIn(0.10f, 0.80f),
-                            targetXNorm = 0.50f,
-                            targetYNorm = 0.90f,
-                            speedPerSec = if (attacker.droneClass == DroneClass.STRIKER) 2.35f else if (attacker.isBoss) 1.65f else 1.85f,
-                            isRocket = false,
-                            isPellet = false,
-                            isEnemy = true,
-                            enemyDamage = dmg,
-                            colorHex = if (attacker.isBoss) 0xFFFF3B30 else attacker.droneClass.accentColorHex,
-                            sizeDp = if (attacker.isBoss) 10f else 7.5f,
-                            didHit = true
-                        )
-                    )
-                    projected = projected.map {
-                        if (it.id == attacker.id) it.copy(attackingUntilMs = now + 420L) else it
-                    }
-                }
-
-                var newTime = s.soloTimeRemainingSec
-                if (secAccumMs >= 1000L) {
-                    secAccumMs = 0L
-                    newTime = (newTime - 1).coerceAtLeast(0)
-                }
-
-                var nextWave = s.soloWave
-                var bossActive = projected.any { it.isBoss }
-                var newHp = s.soloHp
-                var newShield = s.visorShield
-                var overcharge = s.soloOverchargeWave
-                var victoryReached = false
-
-                if (projected.isEmpty() && projectedWrecks.isEmpty()) {
-                    if (nextWave >= SoloBossCatalog.OVERCHARGE_MAX_WAVE) {
-                        victoryReached = true
-                    } else {
-                        nextWave += 1
-                        overcharge = nextWave > SoloBossCatalog.STANDARD_MAX_WAVE
-                        projected = projectDrones(spawnWaveDrones(nextWave), s.roomYaw, s.roomPitch)
-                        bossActive = projected.any { it.isBoss }
-                        newHp = (newHp + 35).coerceAtMost(s.soloMaxHp)
-                        newShield = s.visorShieldMax
-                        val bossObj = projected.firstOrNull { it.isBoss }
-                        val msg = when {
-                            bossObj != null -> "تحذير الزعيم #${bossObj.bossIndex}: ${bossObj.bossNameAr}! (الموجة $nextWave)"
-                            nextWave == SoloBossCatalog.STANDARD_MAX_WAVE + 1 -> "بدأت موجات الشحن الفائق (${nextWave}/100)!"
-                            else -> "بدأت الموجة $nextWave/${if (overcharge) 100 else 50}!"
-                        }
-                        waveFeed = (listOf(KillFeedEntry(idCounter.incrementAndGet(), msg, if (bossObj != null) 0xFFFF2A6D else 0xFFFFD166)) + waveFeed).take(4)
-                        soundEngine.playCountdown(true)
-                    }
-                }
-
-                val projectedDrops = projectDrops(activeDrops, s.roomYaw, s.roomPitch)
-                val aimed = findAimedDrone(projected)
-
-                _uiState.update {
-                    it.copy(
-                        soloDrones = projected,
-                        activeWrecks = projectedWrecks,
-                        soloDrops = projectedDrops,
-                        soloBossActive = bossActive,
-                        soloWave = nextWave,
-                        soloOverchargeWave = overcharge,
-                        soloScore = nextScore,
-                        soloHp = newHp,
-                        visorShield = newShield,
-                        soloTimeRemainingSec = newTime,
-                        helperDroneWorldX = helperWx,
-                        helperDroneWorldY = helperWy,
-                        helperDroneScreenX = helperSx,
-                        helperDroneScreenY = helperSy,
-                        helperDroneInView = helperInView,
-                        activeBullets = if (newEnemyBullets.isEmpty() && newHelperBullets.isEmpty()) it.activeBullets else it.activeBullets + newEnemyBullets + newHelperBullets,
-                        activeImpacts = if (wallImpacts.isEmpty()) it.activeImpacts else it.activeImpacts + wallImpacts,
-                        killFeed = waveFeed,
-                        aimedDroneId = aimed?.id
-                    )
-                }
-
-                if (victoryReached || newHp <= 0 || newTime <= 0) {
-                    finishSoloMatch(victory = victoryReached || newHp > 0)
-                    break
-                }
-            }
-        }
-    }
-
-    private fun spawnDropsForDrone(drone: DroneTarget, now: Long): List<RoomDrop> {
-        val list = mutableListOf<RoomDrop>()
-        // L-Bucks drop frequently inside the 3D room
-        list.add(
-            RoomDrop(
-                id = idCounter.incrementAndGet(),
-                type = RoomDropType.L_BUCKS,
-                amount = if (drone.isBoss) SoloBossCatalog.bossForWave(_uiState.value.soloWave).lBucksReward else drone.droneClass.lBucksDrop,
-                worldX = wrapAngleRad(drone.worldX + 0.08f),
-                worldY = drone.worldY.coerceIn(-0.22f, 0.22f),
-                zDepth = drone.zDepth,
-                createdAtMs = now,
-                expiresAtMs = now + 15_000L
-            )
-        )
-        // PATCH health/shield drop guaranteed on bosses or 42% chance on normal drones
-        if (drone.isBoss || Random.nextFloat() < 0.42f) {
-            list.add(
-                RoomDrop(
-                    id = idCounter.incrementAndGet(),
-                    type = RoomDropType.PATCH,
-                    amount = if (drone.isBoss) 90 else 45,
-                    worldX = wrapAngleRad(drone.worldX - 0.10f),
-                    worldY = (drone.worldY + 0.04f).coerceIn(-0.20f, 0.24f),
-                    zDepth = drone.zDepth,
-                    createdAtMs = now,
-                    expiresAtMs = now + 16_000L
-                )
-            )
-        }
-        return list
-    }
-
-    private fun createWreckFromDrone(target: DroneTarget): DroneWreck = DroneWreck(
-        id = target.id,
-        worldX = target.worldX,
-        worldY = target.worldY,
-        zDepth = target.zDepth,
-        vx = target.vx * 0.9f + (Random.nextFloat() * 0.30f - 0.15f),
-        vy = -0.22f,
-        vz = -0.14f,
-        rotationDeg = target.bankAngle,
-        spinSpeedDeg = (if (Random.nextBoolean()) 1f else -1f) * (240f + Random.nextFloat() * 180f),
-        isBoss = target.isBoss,
-        screenXNorm = target.screenXNorm,
-        screenYNorm = target.screenYNorm,
-        floorScreenXNorm = target.floorScreenXNorm,
-        floorScreenYNorm = target.floorScreenYNorm,
-        screenScale = target.screenScale,
-        inView = target.inView
-    )
-
-    private fun pickDroneClassForWave(wave: Int, idx: Int): DroneClass {
-        return when {
-            wave == 1 -> if (idx % 2 == 0) DroneClass.SCOUT else DroneClass.ASSAULT
-            wave <= 3 -> listOf(DroneClass.SCOUT, DroneClass.ASSAULT, DroneClass.STRIKER)[idx % 3]
-            wave <= 7 -> listOf(DroneClass.SCOUT, DroneClass.ASSAULT, DroneClass.STRIKER, DroneClass.BULWARK)[idx % 4]
-            else -> DroneClass.entries[(wave + idx) % DroneClass.entries.size]
-        }
-    }
-
-    private fun spawnWaveDrones(wave: Int): List<DroneTarget> {
-        // الزعماء الـ 11 يبدؤون رسمياً من الموجة 5 (5, 10, 15, ... 50 + شحن فائق)
-        if (SoloBossCatalog.isBossWave(wave)) {
-            val spec = SoloBossCatalog.bossForWave(wave)
-            val overchargeMul = if (wave > SoloBossCatalog.STANDARD_MAX_WAVE) 1f + (wave - 50) * 0.04f else 1f
-            val bossHp = (spec.hpBase * overchargeMul).toInt()
-            val bossShield = (spec.shieldBase * overchargeMul).toInt()
-            val escorts = (1 + (wave / 15)).coerceAtMost(3)
-            val bossDrone = DroneTarget(
-                id = idCounter.incrementAndGet(),
-                worldX = 0f,
-                worldY = -0.06f,
-                zDepth = 0.72f,
-                vx = 0.20f,
-                vy = 0.04f,
-                vz = 0.07f,
-                hp = bossHp,
-                maxHp = bossHp,
-                isBoss = true,
-                phase = 0f,
-                droneClass = DroneClass.BULWARK,
-                bossIndex = spec.index,
-                bossNameAr = spec.nameAr,
-                shieldHp = bossShield,
-                maxShieldHp = bossShield
-            )
-            val escortList = List(escorts) { idx ->
-                val dc = pickDroneClassForWave(wave, idx + 1)
-                val angle = wrapAngleRad((idx + 1) * (2f * PI.toFloat() / (escorts + 1)))
-                val hp = (dc.baseHp + wave * 10)
-                DroneTarget(
-                    id = idCounter.incrementAndGet(),
-                    worldX = angle,
-                    worldY = (Random.nextFloat() * 0.26f - 0.14f),
-                    zDepth = 0.56f + Random.nextFloat() * 0.24f,
-                    vx = (if (idx % 2 == 0) 1f else -1f) * 0.24f * dc.speedFactor,
-                    vy = -0.05f,
-                    vz = 0.08f,
-                    hp = hp,
-                    maxHp = hp,
-                    isBoss = false,
-                    phase = idx * 1.4f,
-                    droneClass = dc,
-                    shieldHp = dc.baseShieldHp,
-                    maxShieldHp = dc.baseShieldHp
-                )
-            }
-            return listOf(bossDrone) + escortList
-        }
-
-        // توزيع الدرونات بزاوية 360° كاملة حول اللاعب داخل الغرفة!
-        val count = (3 + (wave / 4)).coerceAtMost(6)
-        val hpScale = 1f + (wave - 1) * 0.065f
-        return List(count) { idx ->
-            val dc = pickDroneClassForWave(wave, idx)
-            val baseAngle = wrapAngleRad(idx * (2f * PI.toFloat() / count) + (Random.nextFloat() - 0.5f) * 0.35f)
-            val hp = (dc.baseHp * hpScale).toInt()
-            val sh = (dc.baseShieldHp * (1f + (wave - 1) * 0.04f)).toInt()
-            DroneTarget(
-                id = idCounter.incrementAndGet(),
-                worldX = baseAngle,
-                worldY = Random.nextFloat() * 0.30f - 0.18f,
-                zDepth = Random.nextFloat() * 0.48f + 0.40f,
-                vx = (if (Random.nextBoolean()) 1f else -1f) * (0.18f + Random.nextFloat() * 0.12f) * dc.speedFactor,
-                vy = (if (Random.nextBoolean()) 1f else -1f) * (0.04f + Random.nextFloat() * 0.04f) * dc.speedFactor,
-                vz = (if (Random.nextBoolean()) 1f else -1f) * (0.06f + Random.nextFloat() * 0.06f) * dc.speedFactor,
-                hp = hp,
-                maxHp = hp,
-                isBoss = false,
-                phase = Random.nextFloat() * 6.28f,
-                droneClass = dc,
-                shieldHp = sh,
-                maxShieldHp = sh
-            )
-        }
-    }
-
-    /**
-     * إطلاق النار في الطور الفردي: يطلق الرصاص حصراً نحو النقطة المركزية (RETICLE_CENTER_X/Y).
-     * لا توجد أي إصابة عشوائية — يجب وضع النقطة فوق الدرون لإصابته!
-     */
-    fun fireSoloWeapon() {
-        val state = _uiState.value
-        if (state.screen != GameScreen.SOLO_BATTLE || state.countdownValue > 0) return
-        val blaster = state.selectedBlaster
-
-        if (state.isReloading) return
-        if (state.ammoInMag <= 0) {
-            soundEngine.playEmptyClick()
-            reloadWeapon()
-            return
-        }
-        if (state.isOverheated) {
-            soundEngine.playOverheat()
-            return
-        }
-
-        val now = System.currentTimeMillis()
-        if (now - lastShotMs < blaster.fireRateMs) return
-        lastShotMs = now
-
-        if (blaster.fireMode == FireMode.BURST) {
-            viewModelScope.launch {
-                repeat(3) { idx ->
-                    val s = _uiState.value
-                    if (s.screen != GameScreen.SOLO_BATTLE || s.ammoInMag <= 0 || s.isOverheated) return@launch
-                    executeSingleSoloShot()
-                    if (idx < 2) delay(75L)
-                }
-            }
-        } else {
-            executeSingleSoloShot()
-        }
-    }
-
-    private fun executeSingleSoloShot() {
-        val state = _uiState.value
-        val blaster = state.selectedBlaster
-        val now = System.currentTimeMillis()
-        val newAmmo = (state.ammoInMag - 1).coerceAtLeast(0)
-        val newHeat = (state.heat + blaster.heatPerShot).coerceAtMost(1f)
-        val triggeredOverheat = newHeat >= 0.99f
-        if (triggeredOverheat) soundEngine.playOverheat() else soundEngine.playShot(blaster.soundType)
-
-        // السماح بجمع إسقاطات PATCH وL-Bucks بالتصويب وإطلاق النار عليها أيضاً!
-        val aimedDrop = state.soloDrops.firstOrNull {
-            it.inView && hypot(it.screenXNorm - RETICLE_CENTER_X, it.screenYNorm - RETICLE_CENTER_Y) <= 0.09f
-        }
-        if (aimedDrop != null) {
-            collectRoomDrop(aimedDrop.id)
-        }
-
-        // التحقق الصارم من وجود الدرون تحت النقطة المركزية
-        val aimedDrone = findAimedDrone(state.soloDrones)
-        val isRocket = blaster.fireMode == FireMode.ROCKET
-        val perkDmgMul = if (BossCorePerk.FIREPOWER in state.activeBossCorePerks) 1.20f else 1.0f
-        val effectiveDmg = (blaster.damage * perkDmgMul).toInt().coerceAtLeast(1)
-
-        // إطلاق رصاصة (أو كريات شوتقن أو صاروخ) من فوهة مسكة السلاح الأولى نحو النقطة المركزية تماماً
-        val projectiles = List(blaster.pelletCount) {
-            val sx = (Random.nextFloat() * 2f - 1f) * blaster.spreadNorm
-            val sy = (Random.nextFloat() * 2f - 1f) * blaster.spreadNorm
-            BulletProjectile(
-                id = idCounter.incrementAndGet(),
-                startXNorm = 0.72f,
-                startYNorm = 0.80f,
-                targetXNorm = (RETICLE_CENTER_X + sx).coerceIn(0.05f, 0.95f),
-                targetYNorm = (RETICLE_CENTER_Y + sy).coerceIn(0.05f, 0.95f),
-                speedPerSec = if (isRocket) 2.2f else if (blaster.pelletCount > 1) 5.5f else 6.2f,
-                isRocket = isRocket,
-                isPellet = blaster.pelletCount > 1,
-                colorHex = blaster.bulletColorHex,
-                sizeDp = if (isRocket) 9f else if (blaster.pelletCount > 1) 3.8f else 4.8f,
-                didHit = aimedDrone != null
-            )
-        }
-
-        var drones = state.soloDrones
-        var wrecks = state.activeWrecks
-        var drops = state.soloDrops
-        var score = state.soloScore
-        var hitAlpha = 0f
-        var isKill = false
-        var newTexts = state.floatingTexts
-        var newFeed = state.killFeed
-        var nextBossChoices = state.pendingBossCoreChoices
-
-        // صاروخ Havoc يُلحق ضرراً بمنطقة الانفجار حول النقطة المركزية
-        val hitTargets = if (isRocket) {
-            drones.filter { it.inView && hypot(it.screenXNorm - RETICLE_CENTER_X, it.screenYNorm - RETICLE_CENTER_Y) <= 0.24f }
-        } else {
-            listOfNotNull(aimedDrone)
-        }
-
-        if (hitTargets.isNotEmpty()) {
-            hitAlpha = 1f
-            hitTargets.forEach { target ->
-                val shieldAbsorb = target.shieldHp.coerceAtMost(effectiveDmg)
-                val remainingShield = (target.shieldHp - shieldAbsorb).coerceAtLeast(0)
-                val hpDmg = (effectiveDmg - shieldAbsorb).coerceAtLeast(0)
-                val remainingHp = target.hp - hpDmg
-                val label = when {
-                    remainingHp <= 0 -> if (target.isBoss) "سقط ${target.bossNameAr}!" else "تم التدمير!"
-                    shieldAbsorb > 0 && remainingShield == 0 -> "تحطّم الدرع!"
-                    shieldAbsorb > 0 -> "درع -$shieldAbsorb"
-                    else -> "-$hpDmg"
-                }
-                val txtColor = when {
-                    remainingHp <= 0 -> 0xFFFFB800
-                    shieldAbsorb > 0 -> 0xFF00F5D4
-                    else -> 0xFFFFD166
-                }
-                newTexts = newTexts + FloatingHitText(
-                    id = idCounter.incrementAndGet(),
-                    text = label,
-                    xNorm = target.screenXNorm,
-                    yNorm = (target.screenYNorm - 0.06f).coerceAtLeast(0.12f),
-                    colorHex = txtColor
-                )
-                if (remainingHp <= 0) {
-                    isKill = true
-                    val pts = if (target.isBoss) 350 + target.bossIndex * 40 else target.droneClass.scoreValue
-                    score += pts
-                    wrecks = wrecks + createWreckFromDrone(target)
-                    drops = drops + spawnDropsForDrone(target, now)
-                    drones = drones.filter { it.id != target.id }
-                    soundEngine.playElimination()
-                    prefs.totalEliminations += 1
-                    newFeed = (listOf(
-                        KillFeedEntry(
-                            idCounter.incrementAndGet(),
-                            if (target.isBoss) "سقط الزعيم ${target.bossNameAr}! +$pts" else "تم تدمير ${target.droneClass.labelAr} +$pts",
-                            if (target.isBoss) 0xFFFFB800 else target.droneClass.accentColorHex
-                        )
-                    ) + newFeed).take(4)
-                    if (target.isBoss) {
-                        val remainingPerks = BossCorePerk.entries.filterNot { it == BossCorePerk.COMPANION_DRONE && state.helperDroneActive }
-                        nextBossChoices = remainingPerks.shuffled().take(3)
-                    }
-                } else {
-                    val knockZ = (if (isRocket) -0.14f else -0.045f).coerceAtMost(-0.02f)
-                    val knockX = (Random.nextFloat() * 2f - 1f) * (if (isRocket) 0.24f else 0.11f)
-                    drones = drones.map {
-                        if (it.id == target.id) it.copy(
-                            hp = remainingHp,
-                            shieldHp = remainingShield,
-                            zDepth = (it.zDepth + knockZ * 0.55f).coerceIn(0.34f, 0.98f),
-                            vx = (it.vx + knockX).coerceIn(-0.52f, 0.52f),
-                            vy = (it.vy - 0.08f).coerceIn(-0.28f, 0.24f),
-                            bankAngle = (it.bankAngle + knockX * 85f).coerceIn(-24f, 24f),
-                            pitchAngle = -14f,
-                            hitFlashUntilMs = now + 140L
-                        ) else it
-                    }
-                    soundEngine.playHitConfirm()
-                }
-            }
-        }
-
-        _uiState.update {
-            it.copy(
-                ammoInMag = newAmmo,
-                heat = newHeat,
-                isOverheated = triggeredOverheat || it.isOverheated,
-                recoilKick = blaster.recoilKickAmount.coerceIn(0.35f, 1.35f),
-                muzzleFlashAlpha = 1f,
-                activeBullets = it.activeBullets + projectiles,
-                soloDrones = drones,
-                activeWrecks = wrecks,
-                soloDrops = projectDrops(drops, it.roomYaw, it.roomPitch),
-                pendingBossCoreChoices = nextBossChoices,
-                soloScore = score,
-                aimedDroneId = findAimedDrone(drones)?.id,
-                hitMarkerAlpha = if (hitAlpha > 0f) 1f else it.hitMarkerAlpha,
-                hitMarkerIsKill = if (hitAlpha > 0f) isKill else it.hitMarkerIsKill,
-                floatingTexts = newTexts,
-                killFeed = newFeed,
-                totalEliminations = prefs.totalEliminations
-            )
-        }
-
-        if (newAmmo <= 0) reloadWeapon()
-    }
-
-    private fun finishSoloMatch(victory: Boolean) {
-        stopSoloGame()
-        reloadJob?.cancel()
-        unregisterGyro()
-        val s = _uiState.value
-        val earnedXp = (40 + s.soloScore / 10 + s.soloWave * 15).coerceAtMost(360)
-        if (victory) prefs.totalWins += 1
-        val (leveledUp, boxRarity) = awardXpAndCheckLevel(earnedXp)
-        soundEngine.playMatchEnd(victory)
-
-        val localP = PlayerState(
-            id = s.playerId,
-            name = s.playerName,
-            rank = _uiState.value.rank,
-            team = Team.ALPHA,
-            hp = s.soloHp,
-            maxHp = s.soloMaxHp,
-            score = s.soloScore,
-            eliminations = (s.soloScore / 90).coerceAtLeast(0),
-            deaths = if (victory) 0 else 1,
-            blasterId = s.selectedBlasterId,
-            laserColorHex = s.selectedBlaster.bulletColorHex
-        )
-
-        _uiState.update {
-            it.copy(
-                screen = GameScreen.MATCH_RESULT,
-                totalWins = prefs.totalWins,
-                lastMatchResult = MatchResultSummary(
-                    mode = GameMode.SOLO,
-                    victory = victory,
-                    winningLabelAr = if (victory) "انتصار!" else "انتهت الجولة",
-                    players = listOf(localP),
-                    localPlayerId = s.playerId,
-                    xpEarned = earnedXp,
-                    lootBoxEarnedRarity = boxRarity,
-                    soloWaveReached = s.soloWave,
-                    soloScore = s.soloScore,
-                    leveledUp = leveledUp
-                )
-            )
-        }
-    }
-
-    private fun stopSoloGame() {
-        soloLoopJob?.cancel()
-        soloLoopJob = null
-    }
 
     // ========================== الأدوات التكتيكية الرسمية ==========================
 
@@ -1715,21 +719,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
             PowerUpType.FLASH_BANG -> {
                 soundEngine.playFlashBang()
                 _uiState.update { it.copy(powerUpCharges = updatedCharges, powerUpCooldownUntil = updatedCooldowns) }
-                if (state.screen == GameScreen.SOLO_BATTLE) {
-                    val blasted = state.soloDrones.map {
-                        it.copy(
-                            hp = (it.hp - 45).coerceAtLeast(1),
-                            hitFlashUntilMs = now + 900L,
-                            stunnedUntilMs = now + 2600L
-                        )
-                    }
-                    _uiState.update {
-                        it.copy(
-                            soloDrones = blasted,
-                            killFeed = (listOf(KillFeedEntry(idCounter.incrementAndGet(), "قنبلة صاعقة! تم شل الدرونات مؤقتاً", 0xFFFFFFFF)) + it.killFeed).take(4)
-                        )
-                    }
-                } else if (state.screen == GameScreen.LAN_BATTLE) {
+                if (state.screen == GameScreen.LAN_BATTLE) {
                     if (state.isHosting) applyHostPowerUp(state.playerId, PowerUpType.FLASH_BANG)
                     else lanManager.sendPowerUpToHost(PowerUpType.FLASH_BANG)
                 }
@@ -3176,7 +2166,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         }
         globalBoardJob?.cancel()
         friendsJob?.cancel()
-        stopSoloGame()
         stopLanHostLoop()
         stopLanMarkerLoop()
         reloadJob?.cancel()

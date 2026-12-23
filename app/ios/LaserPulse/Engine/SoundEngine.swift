@@ -41,11 +41,6 @@ final class SoundEngine {
         if hapticsEnabled { mediumImpact.impactOccurred() }
     }
 
-    func playBossWarning() {
-        if soundEnabled { AudioServicesPlaySystemSound(1005) }
-        if hapticsEnabled { notifier.notificationOccurred(.warning) }
-    }
-
     func playReload() {
         if soundEnabled { AudioServicesPlaySystemSound(1105) }
         if hapticsEnabled { lightImpact.impactOccurred(intensity: 0.5) }

@@ -27,6 +27,9 @@ fun BlasterWeaponView(
     customization: BlasterCustomization? = null,
     firstPersonGrip: Boolean = false,
     isAimedAtTarget: Boolean = false,
+    isAds: Boolean = false,
+    inspectProgress: Float = 0f,
+    recoilKick: Float = 0f,
     swayX: Float = 0f,
     swayY: Float = 0f,
     modifier: Modifier = Modifier
@@ -37,6 +40,9 @@ fun BlasterWeaponView(
             customization = customization ?: BlasterCustomization(),
             muzzleFlashAlpha = muzzleFlashAlpha,
             isAimedAtTarget = isAimedAtTarget,
+            isAds = isAds,
+            inspectProgress = inspectProgress,
+            recoilKick = recoilKick,
             swayX = swayX,
             swayY = swayY,
             modifier = modifier

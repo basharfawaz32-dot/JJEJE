@@ -39,7 +39,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.camera.CyberArenaBackdrop
-import com.example.data.GameMode
 import com.example.data.MatchResultSummary
 import com.example.ui.components.NeonActionButton
 import com.example.ui.components.NeonGlassCard
@@ -57,7 +56,6 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun MatchResultScreen(
     result: MatchResultSummary,
-    onRematch: () -> Unit,
     onBackToLobby: () -> Unit,
     onGoHome: () -> Unit
 ) {
@@ -152,12 +150,12 @@ fun MatchResultScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     NeonActionButton(
-                        text = if (result.mode == GameMode.SOLO) "العب مجدداً" else "الغرفة",
+                        text = "الغرفة",
                         accentColor = CyberGreen,
                         icon = Icons.Default.Replay,
                         testTag = "result_rematch_button",
                         modifier = Modifier.weight(1f),
-                        onClick = { if (result.mode == GameMode.SOLO) onRematch() else onBackToLobby() }
+                        onClick = onBackToLobby
                     )
                     NeonActionButton(
                         text = "الرئيسية",
@@ -177,45 +175,11 @@ fun MatchResultScreen(
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.Center
             ) {
-                if (result.mode == GameMode.SOLO) {
-                    NeonGlassCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        borderColor = NeonCyan
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(28.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("الموجة", color = TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text(
-                                    "${result.soloWaveReached}",
-                                    fontFamily = ChakraPetchFontFamily,
-                                    fontSize = 42.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = NeonCyan
-                                )
-                            }
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text("النقاط", color = TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text(
-                                    "${result.soloScore}",
-                                    fontFamily = ChakraPetchFontFamily,
-                                    fontSize = 42.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = CyberAmber
-                                )
-                            }
-                        }
-                    }
-                } else {
-                    NeonGlassCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight()
-                    ) {
+                NeonGlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight()
+                ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -271,7 +235,6 @@ fun MatchResultScreen(
                             }
                         }
                     }
-                }
             }
         }
     }

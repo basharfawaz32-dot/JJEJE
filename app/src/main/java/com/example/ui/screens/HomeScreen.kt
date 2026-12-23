@@ -112,7 +112,6 @@ import com.example.ui.theme.isLightWarsDarkTheme
 @Composable
 fun HomeScreen(
     state: GameUiState,
-    onPlaySolo: () -> Unit,
     onHostRoom: () -> Unit,
     onJoinRoom: () -> Unit,
     onToggleDarkMode: (Boolean) -> Unit = {},
@@ -218,40 +217,26 @@ fun HomeScreen(
 
                     Spacer(modifier = Modifier.height(if (isTablet) 20.dp else 10.dp))
 
-                    // أزرار اللعب الأساسية بأسلوب Valorant × The Finals
+                    // أزرار اللعب الجماعي الأساسية عبر الواي فاي المشترك (Android ↔ iPhone)
                     ValorantPrimaryPlayPlate(
-                        title = "لعب فردي",
-                        subtitle = "درونات ثلاثية الأبعاد",
+                        title = "إنشاء غرفة",
+                        subtitle = "2 ضد 2 • 3 ضد 3 • حر حتى 8 لاعبين",
                         accent = BroadcastRed,
-                        icon = Icons.Default.GpsFixed,
+                        icon = Icons.Default.WifiTethering,
                         isTablet = isTablet,
-                        testTag = "play_solo_button",
-                        onClick = onPlaySolo
+                        testTag = "host_lan_button",
+                        onClick = onHostRoom
                     )
                     Spacer(modifier = Modifier.height(if (isTablet) 10.dp else 7.dp))
-                    Row(
+                    ValorantSecondaryPlayPlate(
+                        title = "انضمام لغرفة",
+                        accent = AlphaBlue,
+                        icon = Icons.Default.GroupAdd,
+                        isTablet = isTablet,
+                        testTag = "join_lan_button",
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        ValorantSecondaryPlayPlate(
-                            title = "إنشاء غرفة",
-                            accent = HudInk,
-                            icon = Icons.Default.WifiTethering,
-                            isTablet = isTablet,
-                            testTag = "host_lan_button",
-                            modifier = Modifier.weight(1f),
-                            onClick = onHostRoom
-                        )
-                        ValorantSecondaryPlayPlate(
-                            title = "انضمام",
-                            accent = AlphaBlue,
-                            icon = Icons.Default.GroupAdd,
-                            isTablet = isTablet,
-                            testTag = "join_lan_button",
-                            modifier = Modifier.weight(1f),
-                            onClick = onJoinRoom
-                        )
-                    }
+                        onClick = onJoinRoom
+                    )
 
                     Spacer(modifier = Modifier.height(if (isTablet) 20.dp else 8.dp))
                     HorizontalDivider(color = StudioBorder, thickness = 1.dp)

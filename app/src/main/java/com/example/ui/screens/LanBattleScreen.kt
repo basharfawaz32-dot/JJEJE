@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -30,11 +32,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VideocamOff
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -121,6 +125,19 @@ fun LanBattleScreen(
     val isTargetLocked = isHeadshotLock || isBodyLock
 
     var isFireHeld by remember { mutableStateOf(false) }
+    var isAds by remember { mutableStateOf(false) }
+    var inspectActive by remember { mutableStateOf(false) }
+    val inspectProgress by animateFloatAsState(
+        targetValue = if (inspectActive) 1f else 0f,
+        animationSpec = tween(durationMillis = if (inspectActive) 650 else 280),
+        label = "lan_inspect"
+    )
+    LaunchedEffect(inspectActive) {
+        if (inspectActive) {
+            delay(850L)
+            inspectActive = false
+        }
+    }
     LaunchedEffect(isFireHeld, equipped.id, equipped.fireMode, state.isReloading, state.isOverheated) {
         if (isFireHeld && equipped.fireMode == FireMode.AUTO) {
             while (isFireHeld) {
@@ -220,19 +237,30 @@ fun LanBattleScreen(
             floatingTexts = state.floatingTexts
         )
 
+        val weaponCenterX by animateDpAsState(
+            targetValue = if (isAds) 0.dp else (-weaponW * 0.14f),
+            label = "lan_weapon_x"
+        )
+        val weaponY by animateDpAsState(
+            targetValue = (if (isAds) (-24).dp else 10.dp) + recoilOffsetY,
+            label = "lan_weapon_y"
+        )
         BlasterWeaponView(
             weapon = equipped,
             muzzleFlashAlpha = state.muzzleFlashAlpha,
             customization = state.customization,
             firstPersonGrip = true,
             isAimedAtTarget = isTargetLocked,
+            isAds = isAds,
+            inspectProgress = inspectProgress,
+            recoilKick = state.recoilKick,
             swayX = (state.roomYaw * 0.04f).coerceIn(-0.08f, 0.08f),
             swayY = (state.roomPitch * 0.04f).coerceIn(-0.08f, 0.08f),
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = (-weaponW * 0.22f), y = (18.dp + recoilOffsetY))
-                .width(weaponW * 1.15f)
-                .height(weaponH * 1.32f)
+                .align(Alignment.BottomCenter)
+                .offset(x = weaponCenterX, y = weaponY)
+                .width(weaponW * (if (isAds) 1.32f else 1.18f))
+                .height(weaponH * (if (isAds) 1.56f else 1.36f))
                 .alpha(0.96f)
         )
 
@@ -481,23 +509,63 @@ fun LanBattleScreen(
                             Text(equipped.fireMode.labelAr, fontSize = 9.sp, color = TextPrimary.copy(alpha = 0.8f))
                         }
                     }
-                    Surface(
-                        modifier = Modifier
-                            .size(reloadSize)
-                            .clip(ChamferedRectShape(topEndCut = 8.dp, bottomStartCut = 8.dp))
-                            .clickable(enabled = !state.isReloading && state.ammoInMag < equipped.magazineSize, onClick = onReload)
-                            .testTag("lan_reload_button"),
-                        color = SurfaceCard.copy(alpha = 0.90f),
-                        border = BorderStroke(1.dp, SurfaceBorder),
-                        shape = ChamferedRectShape(topEndCut = 8.dp, bottomStartCut = 8.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                Icons.Default.Refresh,
-                                contentDescription = "تلقيم",
-                                tint = if (state.ammoInMag < equipped.magazineSize) TungstenGold else TextPrimary.copy(alpha = 0.35f),
-                                modifier = Modifier.size(if (isTablet) 26.dp else 22.dp)
-                            )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            modifier = Modifier
+                                .size(reloadSize)
+                                .clip(ChamferedRectShape(topEndCut = 8.dp, bottomStartCut = 8.dp))
+                                .clickable { isAds = !isAds }
+                                .testTag("lan_ads_button"),
+                            color = if (isAds) TungstenGold else SurfaceCard.copy(alpha = 0.90f),
+                            border = BorderStroke(1.dp, if (isAds) BroadcastWhite else SurfaceBorder),
+                            shape = ChamferedRectShape(topEndCut = 8.dp, bottomStartCut = 8.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.CenterFocusStrong,
+                                    contentDescription = "منظار التصويب ADS",
+                                    tint = if (isAds) VoidBg else TextPrimary,
+                                    modifier = Modifier.size(if (isTablet) 24.dp else 20.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .size(reloadSize)
+                                .clip(ChamferedRectShape(topEndCut = 8.dp, bottomStartCut = 8.dp))
+                                .clickable { inspectActive = true }
+                                .testTag("lan_inspect_button"),
+                            color = SurfaceCard.copy(alpha = 0.90f),
+                            border = BorderStroke(1.dp, SurfaceBorder),
+                            shape = ChamferedRectShape(topEndCut = 8.dp, bottomStartCut = 8.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.Visibility,
+                                    contentDescription = "فحص السلاح",
+                                    tint = TacticalTeal,
+                                    modifier = Modifier.size(if (isTablet) 24.dp else 20.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            modifier = Modifier
+                                .size(reloadSize)
+                                .clip(ChamferedRectShape(topEndCut = 8.dp, bottomStartCut = 8.dp))
+                                .clickable(enabled = !state.isReloading && state.ammoInMag < equipped.magazineSize, onClick = onReload)
+                                .testTag("lan_reload_button"),
+                            color = SurfaceCard.copy(alpha = 0.90f),
+                            border = BorderStroke(1.dp, SurfaceBorder),
+                            shape = ChamferedRectShape(topEndCut = 8.dp, bottomStartCut = 8.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    Icons.Default.Refresh,
+                                    contentDescription = "تلقيم",
+                                    tint = if (state.ammoInMag < equipped.magazineSize) TungstenGold else TextPrimary.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(if (isTablet) 26.dp else 22.dp)
+                                )
+                            }
                         }
                     }
                 }

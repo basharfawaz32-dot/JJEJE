@@ -1,49 +1,90 @@
 import Foundation
 import SwiftUI
-import UIKit
 
-enum GameScreen: Equatable {
+// MARK: - Navigation (12 App Routes + Auth Gate)
+
+enum GameScreen: String, CaseIterable {
     case home
-    case soloBattle
+    case hostLobby
+    case joinLobby
+    case lanBattle
+    case matchResult
     case loadout
     case gunsmith
-    case lanLobby
+    case seasonPass
+    case lootBoxes
+    case leaderboard
+    case friends
     case settings
 }
 
-enum GameMode: String, CaseIterable, Identifiable {
+// MARK: - Core Enums (Exact Match to Android GameModels.kt)
+
+enum GameMode: String, Codable, CaseIterable, Identifiable {
     case teams2v2 = "TEAMS_2V2"
+    case teams = "TEAMS"
     case freeForAll = "FREE_FOR_ALL"
-    case teams3v3 = "TEAMS"
 
     var id: String { rawValue }
 
     var labelAr: String {
         switch self {
         case .teams2v2: return "فريق ضد فريق (2 ضد 2)"
+        case .teams: return "طور الفرق (3 ضد 3)"
         case .freeForAll: return "الطور الحر (حتى 8 لاعبين)"
-        case .teams3v3: return "طور الفرق (3 ضد 3)"
+        }
+    }
+
+    var shortAr: String {
+        switch self {
+        case .teams2v2: return "2 ضد 2"
+        case .teams: return "3 ضد 3"
+        case .freeForAll: return "حر 8"
         }
     }
 
     var maxPlayers: Int {
         switch self {
         case .teams2v2: return 4
+        case .teams: return 6
         case .freeForAll: return 8
-        case .teams3v3: return 6
         }
     }
 
     var isTeamMode: Bool {
-        self != .freeForAll
+        self == .teams || self == .teams2v2
     }
 }
 
-enum LootRarity: String, CaseIterable {
+enum Team: String, Codable, CaseIterable {
+    case alpha = "ALPHA"
+    case bravo = "BRAVO"
+    case none = "NONE"
+
+    var labelAr: String {
+        switch self {
+        case .alpha: return "ألفا"
+        case .bravo: return "برافو"
+        case .none: return "مستقل"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .alpha: return Color(hex: 0x0088FF)
+        case .bravo: return Color(hex: 0xD31F3C)
+        case .none: return Color(hex: 0xF5B700)
+        }
+    }
+}
+
+enum LootRarity: String, Codable, CaseIterable, Identifiable {
     case common = "COMMON"
     case rare = "RARE"
     case epic = "EPIC"
     case legendary = "LEGENDARY"
+
+    var id: String { rawValue }
 
     var labelAr: String {
         switch self {
@@ -54,25 +95,27 @@ enum LootRarity: String, CaseIterable {
         }
     }
 
-    var colorHex: UInt32 {
+    var color: Color {
         switch self {
-        case .common: return 0x9BB0D4
-        case .rare: return 0x00D4FF
-        case .epic: return 0xA855F7
-        case .legendary: return 0xFFC83D
+        case .common: return Color(hex: 0x9BB0D4)
+        case .rare: return Color(hex: 0x00AEEF)
+        case .epic: return Color(hex: 0x9D4EDD)
+        case .legendary: return Color(hex: 0xF5B700)
         }
     }
 
-    var color: Color { Color(hex: colorHex) }
+    var weight: Int {
+        switch self {
+        case .common: return 48
+        case .rare: return 30
+        case .epic: return 15
+        case .legendary: return 7
+        }
+    }
 }
 
-enum WeaponCategory: String, CaseIterable, Identifiable {
-    case pistol = "PISTOL"
-    case smg = "SMG"
-    case rifle = "RIFLE"
-    case shotgun = "SHOTGUN"
-    case heavy = "HEAVY"
-
+enum WeaponCategory: String, Codable, CaseIterable, Identifiable {
+    case pistol, smg, rifle, shotgun, heavy
     var id: String { rawValue }
 
     var labelAr: String {
@@ -86,12 +129,8 @@ enum WeaponCategory: String, CaseIterable, Identifiable {
     }
 }
 
-enum FireMode: String {
-    case semi = "SEMI"
-    case burst = "BURST"
-    case auto = "AUTO"
-    case shotgun = "SHOTGUN"
-    case rocket = "ROCKET"
+enum FireMode: String, Codable {
+    case semi, burst, auto, shotgun, rocket
 
     var labelAr: String {
         switch self {
@@ -104,85 +143,200 @@ enum FireMode: String {
     }
 }
 
-struct BlasterItem: Identifiable, Equatable {
-    let id: String
-    let nameAr: String
-    let category: WeaponCategory
-    let rarity: LootRarity
-    var damage: Int
-    var rpm: Int
-    var magazineSize: Int
-    var reloadSeconds: Double
-    let fireMode: FireMode
-    var heatPerShot: Float
-    var coolRatePerSec: Float
-    var beamColorHex: UInt32
-    let pelletCount: Int
-    var spreadRad: Float
-    var recoilKick: Float
-    let featureAr: String
-
-    var fireInterval: TimeInterval {
-        max(0.055, 60.0 / Double(max(1, rpm)))
-    }
+enum BlasterSoundType: String, Codable {
+    case pistol, smg, rifle, shotgun, sniper, heavy, rocket
 }
 
-enum AttachmentSlot: String, CaseIterable, Identifiable {
-    case optic = "OPTIC"
-    case emitter = "EMITTER"
-    case grip = "GRIP"
-    case laser = "LASER"
-    case cell = "CELL"
-    case finish = "FINISH"
-    case beam = "BEAM"
-    case charm = "CHARM"
-    case tagCard = "TAG_CARD"
+enum PowerUpType: String, Codable, CaseIterable, Identifiable {
+    case flashBang = "FLASH_BANG"
+    case cooldown = "COOLDOWN"
 
     var id: String { rawValue }
 
     var labelAr: String {
         switch self {
-        case .optic: return "المنظار"
-        case .emitter: return "المشعّ / الكاتم"
-        case .grip: return "المقبض"
+        case .flashBang: return "قنبلة صاعقة"
+        case .cooldown: return "مبرد السلاح"
+        }
+    }
+
+    var shortAr: String {
+        switch self {
+        case .flashBang: return "صاعقة"
+        case .cooldown: return "مبرد"
+        }
+    }
+
+    var descAr: String {
+        switch self {
+        case .flashBang: return "تعمي شاشات الخصوم داخل الغرفة مؤقتاً"
+        case .cooldown: return "يبرد السلاح ويعيد تعبئة المخزن فوراً"
+        }
+    }
+
+    var defaultCharges: Int { 2 }
+    var cooldownSec: Double { self == .flashBang ? 6.5 : 4.5 }
+    var color: Color { self == .flashBang ? .white : Color(hex: 0x00D4FF) }
+}
+
+// MARK: - Weapons (23 Blasters Matching Android LightWarsCatalog)
+
+struct BlasterItem: Identifiable, Hashable {
+    let id: String
+    let nameAr: String
+    let category: WeaponCategory
+    let rarity: LootRarity
+    let damage: Int
+    let rpm: Int
+    let magazineSize: Int
+    let reloadMs: Int
+    let fireMode: FireMode
+    let heatPerShot: Float
+    let coolRatePerSec: Float
+    let soundType: BlasterSoundType
+    let bulletHex: UInt64
+    let pelletCount: Int
+    let spreadNorm: Float
+    let recoilKick: Float
+    let featureAr: String
+
+    var imageName: String { "blaster_\(id)" }
+    var fireRateSec: Double { max(0.055, 60.0 / Double(max(1, rpm))) }
+    var bulletColor: Color { Color(hex: bulletHex) }
+    var bulletArgB: Int64 { Int64(bitPattern: 0xFF000000 | bulletHex) }
+}
+
+enum LightWarsCatalog {
+    static let starterIds: Set<String> = ["viper", "onyx"]
+
+    static let blasters: [BlasterItem] = [
+        // المسدسات (5)
+        BlasterItem(id: "viper", nameAr: "فايبر", category: .pistol, rarity: .common, damage: 25, rpm: 306, magazineSize: 17, reloadMs: 1350, fireMode: .semi, heatPerShot: 0.06, coolRatePerSec: 0.34, soundType: .pistol, bulletHex: 0xFFD166, pelletCount: 1, spreadNorm: 0.008, recoilKick: 0.55, featureAr: "سلاح بداية متوازن بمخزن 17 طلقة"),
+        BlasterItem(id: "onyx", nameAr: "أونيكس", category: .pistol, rarity: .common, damage: 43, rpm: 170, magazineSize: 8, reloadMs: 1450, fireMode: .semi, heatPerShot: 0.11, coolRatePerSec: 0.30, soundType: .pistol, bulletHex: 0xFFB703, pelletCount: 1, spreadNorm: 0.008, recoilKick: 0.85, featureAr: "سلاح بداية بضرر عالٍ للطلقات الدقيقة"),
+        BlasterItem(id: "piranha", nameAr: "بيرانا", category: .pistol, rarity: .common, damage: 9, rpm: 870, magazineSize: 30, reloadMs: 1600, fireMode: .auto, heatPerShot: 0.036, coolRatePerSec: 0.36, soundType: .smg, bulletHex: 0xFFC857, pelletCount: 1, spreadNorm: 0.022, recoilKick: 0.35, featureAr: "مسدس آلي سريع جداً للمسافات القريبة"),
+        BlasterItem(id: "volt", nameAr: "فولت", category: .pistol, rarity: .epic, damage: 58, rpm: 144, magazineSize: 6, reloadMs: 1750, fireMode: .semi, heatPerShot: 0.15, coolRatePerSec: 0.28, soundType: .sniper, bulletHex: 0xFF9F1C, pelletCount: 1, spreadNorm: 0.008, recoilKick: 1.0, featureAr: "مسدس ثقيل بـ 6 طلقات قاتلة"),
+        BlasterItem(id: "condor", nameAr: "كوندور", category: .pistol, rarity: .legendary, damage: 57, rpm: 131, magazineSize: 7, reloadMs: 1800, fireMode: .semi, heatPerShot: 0.145, coolRatePerSec: 0.28, soundType: .heavy, bulletHex: 0xFFD166, pelletCount: 1, spreadNorm: 0.008, recoilKick: 1.1, featureAr: "ماغنوم أسطوري بقوة ارتداد وضربة هائلة"),
+        // الرشاشات الخفيفة (4)
+        BlasterItem(id: "hornet", nameAr: "هورنت", category: .smg, rarity: .common, damage: 11, rpm: 698, magazineSize: 30, reloadMs: 1700, fireMode: .auto, heatPerShot: 0.042, coolRatePerSec: 0.34, soundType: .smg, bulletHex: 0xFFD166, pelletCount: 1, spreadNorm: 0.018, recoilKick: 0.38, featureAr: "رشاش خفيف سريع الحركة والتوجيه"),
+        BlasterItem(id: "mongoose", nameAr: "مانغوس", category: .smg, rarity: .rare, damage: 12, rpm: 625, magazineSize: 30, reloadMs: 1650, fireMode: .auto, heatPerShot: 0.045, coolRatePerSec: 0.35, soundType: .smg, bulletHex: 0xFFCA3A, pelletCount: 1, spreadNorm: 0.014, recoilKick: 0.42, featureAr: "رشاش تكتيكي بثبات ممتاز"),
+        BlasterItem(id: "locust", nameAr: "لوكست", category: .smg, rarity: .rare, damage: 10, rpm: 750, magazineSize: 40, reloadMs: 1850, fireMode: .auto, heatPerShot: 0.036, coolRatePerSec: 0.35, soundType: .smg, bulletHex: 0xFFC857, pelletCount: 1, spreadNorm: 0.020, recoilKick: 0.34, featureAr: "مخزن ضخم 40 طلقة لإمطار الخصوم"),
+        BlasterItem(id: "mantis", nameAr: "مانتيس", category: .smg, rarity: .epic, damage: 9, rpm: 896, magazineSize: 32, reloadMs: 1550, fireMode: .auto, heatPerShot: 0.034, coolRatePerSec: 0.38, soundType: .smg, bulletHex: 0xFFE066, pelletCount: 1, spreadNorm: 0.017, recoilKick: 0.32, featureAr: "أعلى سرعة إطلاق في فئة الرشاشات"),
+        // البنادق والقناصات (9)
+        BlasterItem(id: "gepard", nameAr: "غيبارد", category: .rifle, rarity: .common, damage: 13, rpm: 588, magazineSize: 30, reloadMs: 1900, fireMode: .auto, heatPerShot: 0.050, coolRatePerSec: 0.30, soundType: .rifle, bulletHex: 0xFFD166, pelletCount: 1, spreadNorm: 0.012, recoilKick: 0.52, featureAr: "بندقية هجومية متوازنة لجميع المسافات"),
+        BlasterItem(id: "stingray", nameAr: "ستينغراي", category: .rifle, rarity: .rare, damage: 14, rpm: 545, magazineSize: 30, reloadMs: 1850, fireMode: .auto, heatPerShot: 0.052, coolRatePerSec: 0.31, soundType: .rifle, bulletHex: 0xFFC857, pelletCount: 1, spreadNorm: 0.011, recoilKick: 0.50, featureAr: "بندقية حديثة بدقة عالية وارتداد منخفض"),
+        BlasterItem(id: "rattler", nameAr: "راتلر", category: .rifle, rarity: .rare, damage: 19, rpm: 480, magazineSize: 21, reloadMs: 1800, fireMode: .burst, heatPerShot: 0.048, coolRatePerSec: 0.33, soundType: .rifle, bulletHex: 0xFFB703, pelletCount: 1, spreadNorm: 0.008, recoilKick: 0.56, featureAr: "بندقية دفعات ثلاثية (3 طلقات بالضغطة)"),
+        BlasterItem(id: "kodiak", nameAr: "كودياك", category: .rifle, rarity: .rare, damage: 17, rpm: 451, magazineSize: 24, reloadMs: 1950, fireMode: .auto, heatPerShot: 0.060, coolRatePerSec: 0.29, soundType: .rifle, bulletHex: 0xFFCA3A, pelletCount: 1, spreadNorm: 0.010, recoilKick: 0.62, featureAr: "بندقية قتالية متينة بضرر مركز"),
+        BlasterItem(id: "osprey", nameAr: "أوسبري", category: .rifle, rarity: .epic, damage: 15, rpm: 522, magazineSize: 27, reloadMs: 1850, fireMode: .auto, heatPerShot: 0.049, coolRatePerSec: 0.32, soundType: .rifle, bulletHex: 0xFFD166, pelletCount: 1, spreadNorm: 0.008, recoilKick: 0.44, featureAr: "بندقية كاتمة بدقة عالية وثبات"),
+        BlasterItem(id: "bison", nameAr: "بايسون", category: .rifle, rarity: .epic, damage: 21, rpm: 368, magazineSize: 20, reloadMs: 2000, fireMode: .auto, heatPerShot: 0.072, coolRatePerSec: 0.28, soundType: .rifle, bulletHex: 0xFF9F1C, pelletCount: 1, spreadNorm: 0.009, recoilKick: 0.72, featureAr: "بندقية معركة ثقيلة العيار"),
+        BlasterItem(id: "caracal", nameAr: "كاراكال", category: .rifle, rarity: .legendary, damage: 18, rpm: 448, magazineSize: 23, reloadMs: 1700, fireMode: .auto, heatPerShot: 0.052, coolRatePerSec: 0.33, soundType: .rifle, bulletHex: 0xFFE066, pelletCount: 1, spreadNorm: 0.007, recoilKick: 0.46, featureAr: "بندقية نخبوية سرية فائقة التوازن"),
+        BlasterItem(id: "longbow", nameAr: "لونغبو", category: .rifle, rarity: .epic, damage: 52, rpm: 150, magazineSize: 8, reloadMs: 2100, fireMode: .semi, heatPerShot: 0.145, coolRatePerSec: 0.25, soundType: .sniper, bulletHex: 0xFFB703, pelletCount: 1, spreadNorm: 0.003, recoilKick: 0.95, featureAr: "بندقية قناص تكتيكي بدقة إصابة عالية"),
+        BlasterItem(id: "kestrel", nameAr: "كيستريل", category: .rifle, rarity: .legendary, damage: 93, rpm: 80, magazineSize: 4, reloadMs: 2350, fireMode: .semi, heatPerShot: 0.22, coolRatePerSec: 0.23, soundType: .sniper, bulletHex: 0xFFD166, pelletCount: 1, spreadNorm: 0.001, recoilKick: 1.25, featureAr: "قناصة أسطورية بضرر مدمر 93 للطلقة"),
+        // الشوتقن (3)
+        BlasterItem(id: "squall", nameAr: "سكوال", category: .shotgun, rarity: .rare, damage: 56, rpm: 143, magazineSize: 5, reloadMs: 2100, fireMode: .shotgun, heatPerShot: 0.16, coolRatePerSec: 0.26, soundType: .shotgun, bulletHex: 0xFF9F1C, pelletCount: 5, spreadNorm: 0.055, recoilKick: 1.15, featureAr: "شوتقن 5 طلقات سريعة للغرف الضيقة"),
+        BlasterItem(id: "breaker", nameAr: "بريكر", category: .shotgun, rarity: .epic, damage: 77, rpm: 98, magazineSize: 4, reloadMs: 2200, fireMode: .shotgun, heatPerShot: 0.20, coolRatePerSec: 0.25, soundType: .shotgun, bulletHex: 0xFF8800, pelletCount: 6, spreadNorm: 0.062, recoilKick: 1.25, featureAr: "شوتقن بمب أكشن بقوة اقتحام عالية"),
+        BlasterItem(id: "warthog", nameAr: "وارثوغ", category: .shotgun, rarity: .epic, damage: 95, rpm: 168, magazineSize: 2, reloadMs: 1750, fireMode: .shotgun, heatPerShot: 0.26, coolRatePerSec: 0.26, soundType: .shotgun, bulletHex: 0xFF6B00, pelletCount: 7, spreadNorm: 0.068, recoilKick: 1.4, featureAr: "شوتقن مزدوج السبطانة بضرر 95"),
+        // الأسلحة الثقيلة (2)
+        BlasterItem(id: "mammoth", nameAr: "ماموث", category: .heavy, rarity: .epic, damage: 16, rpm: 896, magazineSize: 46, reloadMs: 2800, fireMode: .auto, heatPerShot: 0.025, coolRatePerSec: 0.28, soundType: .heavy, bulletHex: 0xFFD166, pelletCount: 1, spreadNorm: 0.022, recoilKick: 0.45, featureAr: "رشاش ثقيل 46 طلقة بمعدل 896 طلقة/دقيقة"),
+        BlasterItem(id: "havoc", nameAr: "هافوك", category: .heavy, rarity: .legendary, damage: 188, rpm: 22, magazineSize: 1, reloadMs: 2600, fireMode: .rocket, heatPerShot: 0.42, coolRatePerSec: 0.22, soundType: .rocket, bulletHex: 0xFF4D00, pelletCount: 1, spreadNorm: 0.002, recoilKick: 1.55, featureAr: "قاذف صواريخ أسطوري بضرر 188 وانفجار")
+    ]
+
+    static func blaster(id: String) -> BlasterItem {
+        blasters.first { $0.id == id } ?? blasters[0]
+    }
+
+    static func rollRarity() -> LootRarity {
+        let total = LootRarity.allCases.reduce(0) { $0 + $1.weight }
+        var pick = Int.random(in: 0..<total)
+        for r in LootRarity.allCases {
+            if pick < r.weight { return r }
+            pick -= r.weight
+        }
+        return .common
+    }
+}
+
+// MARK: - Gunsmith (9 Slots Matching Android GunsmithCatalog)
+
+enum AttachmentSlot: String, Codable, CaseIterable, Identifiable {
+    case optic, emitter, grip, laser, cell, finish, beam, charm, tagCard
+    var id: String { rawValue }
+
+    var labelAr: String {
+        switch self {
+        case .optic: return "المناظير"
+        case .emitter: return "المشعّات والفوهات"
+        case .grip: return "المقابض"
         case .laser: return "وحدة الليزر"
-        case .cell: return "خلية الطاقة"
-        case .finish: return "التشطيب"
-        case .beam: return "لون الشعاع"
-        case .charm: return "التعليقة"
+        case .cell: return "خلايا الطاقة"
+        case .finish: return "التشطيبات والألوان"
+        case .beam: return "شعاع الطاقة"
+        case .charm: return "التعليقات"
         case .tagCard: return "بطاقة التعريف"
+        }
+    }
+
+    var shortAr: String {
+        switch self {
+        case .optic: return "منظار"
+        case .emitter: return "مشعّ"
+        case .grip: return "مقبض"
+        case .laser: return "ليزر"
+        case .cell: return "خلية"
+        case .finish: return "طلاء"
+        case .beam: return "شعاع"
+        case .charm: return "تعليقة"
+        case .tagCard: return "بطاقة"
         }
     }
 }
 
-struct GunsmithItem: Identifiable, Equatable {
+struct GunsmithItem: Identifiable, Hashable {
     let id: String
     let slot: AttachmentSlot
     let nameAr: String
     let descAr: String
-    let rarity: LootRarity
+    var rarity: LootRarity = .common
+    var defaultUnlocked: Bool = false
+    var requiredLevel: Int = 1
     var damageDelta: Int = 0
     var damagePercent: Float = 0
     var rpmDelta: Int = 0
     var magBonus: Int = 0
-    var reloadMult: Double = 1.0
-    var heatMult: Float = 1.0
+    var reloadMultiplier: Float = 1
+    var heatMultiplier: Float = 1
     var coolBonus: Float = 0
-    var spreadMult: Float = 1.0
-    var recoilMult: Float = 1.0
-    var colorHex: UInt32 = 0x1F2733
-    var accentHex: UInt32 = 0xD99300
+    var spreadMultiplier: Float = 1
+    var recoilMultiplier: Float = 1
+    var colorHex: UInt64 = 0x14171D
+    var accentHex: UInt64 = 0xD99300
+
+    var color: Color { Color(hex: colorHex) }
+    var accent: Color { Color(hex: accentHex) }
+
+    var statSummaryAr: String {
+        var parts: [String] = []
+        if damageDelta > 0 { parts.append("+\(damageDelta) ضرر") }
+        if damagePercent > 0 { parts.append("+\(Int((damagePercent * 100).rounded()))% ضرر") }
+        if rpmDelta > 0 { parts.append("+\(rpmDelta) سرعة") }
+        if magBonus > 0 { parts.append("+\(magBonus) طلقة") }
+        if reloadMultiplier < 0.99 { parts.append("-\(Int(((1 - reloadMultiplier) * 100).rounded()))% تلقيم") }
+        if heatMultiplier < 0.99 { parts.append("-\(Int(((1 - heatMultiplier) * 100).rounded()))% حرارة") }
+        if coolBonus > 0 { parts.append("+\(Int((coolBonus * 100).rounded()))% تبريد") }
+        if spreadMultiplier < 0.99 { parts.append("+\(Int(((1 - spreadMultiplier) * 100).rounded()))% دقة") }
+        if recoilMultiplier < 0.99 { parts.append("-\(Int(((1 - recoilMultiplier) * 100).rounded()))% ارتداد") }
+        return parts.isEmpty ? descAr : parts.joined(separator: " • ")
+    }
 }
 
 struct BlasterCustomization: Codable, Equatable {
     var opticId: String = "optic_iron"
     var emitterId: String = "emit_std"
     var gripId: String = "grip_std"
-    var laserId: String = "laser_tac"
+    var laserId: String = "laser_off"
     var cellId: String = "cell_std"
-    var finishId: String = "finish_ceramic"
-    var beamId: String = "beam_alpha"
-    var charmId: String = "charm_shield"
+    var finishId: String = "finish_factory"
+    var beamId: String = "beam_gold"
+    var charmId: String = "charm_none"
     var tagCardId: String = "card_broadcast"
 
     func id(for slot: AttachmentSlot) -> String {
@@ -214,395 +368,558 @@ struct BlasterCustomization: Codable, Equatable {
     }
 }
 
-enum DroneClass: String, CaseIterable {
-    case scout = "SCOUT"
-    case assault = "ASSAULT"
-    case striker = "STRIKER"
-    case bulwark = "BULWARK"
-    case hunter = "HUNTER"
-
-    var labelAr: String {
-        switch self {
-        case .scout: return "كشّاف"
-        case .assault: return "هجومي"
-        case .striker: return "قنّاص"
-        case .bulwark: return "مدرّع"
-        case .hunter: return "صيّاد"
-        }
-    }
-
-    var baseHp: Int {
-        switch self {
-        case .scout: return 70
-        case .assault: return 110
-        case .striker: return 95
-        case .bulwark: return 145
-        case .hunter: return 125
-        }
-    }
-
-    var baseShieldHp: Int {
-        self == .bulwark ? 95 : 0
-    }
-
-    var speedFactor: Float {
-        switch self {
-        case .scout: return 1.38
-        case .assault: return 1.0
-        case .striker: return 0.86
-        case .bulwark: return 0.72
-        case .hunter: return 1.24
-        }
-    }
-
-    var fireDamage: Int {
-        switch self {
-        case .scout: return 8
-        case .assault: return 12
-        case .striker: return 20
-        case .bulwark: return 14
-        case .hunter: return 16
-        }
-    }
-
-    var scoreValue: Int {
-        switch self {
-        case .scout: return 80
-        case .assault: return 100
-        case .striker: return 130
-        case .bulwark: return 150
-        case .hunter: return 165
-        }
-    }
-
-    var lBucksDrop: Int {
-        switch self {
-        case .scout: return 10
-        case .assault: return 14
-        case .striker: return 18
-        case .bulwark: return 22
-        case .hunter: return 25
-        }
-    }
-
-    var accentHex: UInt32 {
-        switch self {
-        case .scout: return 0x00E5FF
-        case .assault: return 0xFF7A00
-        case .striker: return 0xFF2A4F
-        case .bulwark: return 0x22C574
-        case .hunter: return 0xA855F7
-        }
-    }
-}
-
-struct BossSpec: Identifiable {
-    let index: Int
-    let waveTrigger: Int
-    let nameAr: String
-    let titleAr: String
-    let hpBase: Int
-    let shieldBase: Int
-    let accentHex: UInt32
-    let eyeHex: UInt32
-    let lBucksReward: Int
-
-    var id: Int { index }
-}
-
-enum SoloBossCatalog {
-    static let standardMaxWave = 50
-    static let overchargeMaxWave = 100
-
-    static let bosses: [BossSpec] = [
-        BossSpec(index: 1, waveTrigger: 5, nameAr: "الحارس الحديدي", titleAr: "درون حراسة ثقيل", hpBase: 480, shieldBase: 120, accentHex: 0xFF7A00, eyeHex: 0xFF2A4F, lBucksReward: 60),
-        BossSpec(index: 2, waveTrigger: 10, nameAr: "سيل النار", titleAr: "قاذف دفعات متتابعة", hpBase: 620, shieldBase: 160, accentHex: 0xFF3B30, eyeHex: 0xFFD166, lBucksReward: 75),
-        BossSpec(index: 3, waveTrigger: 15, nameAr: "المفجّر", titleAr: "مقاتلة قنابل بلازما", hpBase: 760, shieldBase: 180, accentHex: 0xF59E0B, eyeHex: 0xFF4D00, lBucksReward: 90),
-        BossSpec(index: 4, waveTrigger: 20, nameAr: "درع العاصفة", titleAr: "زعيم مدرّع بحاجز طاقي", hpBase: 880, shieldBase: 260, accentHex: 0x10B981, eyeHex: 0x00F5D4, lBucksReward: 110),
-        BossSpec(index: 5, waveTrigger: 25, nameAr: "شبح الرادار", titleAr: "صيّاد خفي سريع المراوغة", hpBase: 980, shieldBase: 220, accentHex: 0x06B6D4, eyeHex: 0x38BDF8, lBucksReward: 125),
-        BossSpec(index: 6, waveTrigger: 30, nameAr: "صاعقة الجو", titleAr: "قنّاص عالي الجهد", hpBase: 1120, shieldBase: 240, accentHex: 0x3B82F6, eyeHex: 0xFFFFFF, lBucksReward: 140),
-        BossSpec(index: 7, waveTrigger: 35, nameAr: "المخلب القرمزي", titleAr: "مهاجم مزدوج الفوهات", hpBase: 1280, shieldBase: 280, accentHex: 0xE11D48, eyeHex: 0xFFB703, lBucksReward: 160),
-        BossSpec(index: 8, waveTrigger: 40, nameAr: "النسر الكاسر", titleAr: "منصة قصف جوي", hpBase: 1460, shieldBase: 320, accentHex: 0x8B5CF6, eyeHex: 0xFF2A6D, lBucksReward: 185),
-        BossSpec(index: 9, waveTrigger: 45, nameAr: "القلعة الطائرة", titleAr: "طراد دروع متقدم", hpBase: 1680, shieldBase: 420, accentHex: 0x14B8A6, eyeHex: 0xFF9F1C, lBucksReward: 210),
-        BossSpec(index: 10, waveTrigger: 50, nameAr: "القائد الأعلى", titleAr: "زعيم الموجة الخمسين", hpBase: 1950, shieldBase: 500, accentHex: 0xFFB800, eyeHex: 0xFF2A4F, lBucksReward: 260),
-        BossSpec(index: 11, waveTrigger: 55, nameAr: "سيد الشحن الفائق", titleAr: "الزعيم الحادي عشر الأسطوري", hpBase: 2300, shieldBase: 620, accentHex: 0xD946EF, eyeHex: 0xFFFFFF, lBucksReward: 350)
-    ]
-
-    static func isBossWave(_ wave: Int) -> Bool {
-        wave >= 5 && wave % 5 == 0
-    }
-
-    static func boss(forWave wave: Int) -> BossSpec {
-        if wave <= 50 {
-            let idx = min(max((wave / 5) - 1, 0), 9)
-            return bosses[idx]
-        }
-        return bosses[10]
-    }
-}
-
-enum RoomDropType: String {
-    case patch = "PATCH"
-    case lBucks = "L-Bucks"
-
-    var colorHex: UInt32 {
-        self == .patch ? 0x22C574 : 0xFFC83D
-    }
-}
-
-enum BossCorePerk: String, CaseIterable, Identifiable {
-    case firepower = "FIREPOWER"
-    case visorShield = "VISOR_SHIELD"
-    case rapidCool = "RAPID_COOL"
-    case companionDrone = "COMPANION_DRONE"
-
-    var id: String { rawValue }
-
-    var titleAr: String {
-        switch self {
-        case .firepower: return "قوة نيران +20%"
-        case .visorShield: return "درع الواجهة +40"
-        case .rapidCool: return "تبريد وتلقيم أسرع"
-        case .companionDrone: return "درون حليف"
-        }
-    }
-
-    var descAr: String {
-        switch self {
-        case .firepower: return "يرفع ضرر كل طلقة في الجولة"
-        case .visorShield: return "يزيد سعة الدرع ويسرّع شحنه"
-        case .rapidCool: return "يخفض التلقيم والحرارة 25%"
-        case .companionDrone: return "يطلق النار معك داخل الغرفة"
-        }
-    }
-
-    var colorHex: UInt32 {
-        switch self {
-        case .firepower: return 0xFF6B00
-        case .visorShield: return 0x00E5FF
-        case .rapidCool: return 0x22C574
-        case .companionDrone: return 0xFFC83D
-        }
-    }
-}
-
-struct RadarBlip: Identifiable {
-    let id: String
-    let relativeYaw: Float
-    let colorHex: UInt32
-    let isBoss: Bool
-    let isDrop: Bool
-}
-
-enum PowerUpType: String, CaseIterable, Identifiable {
-    case flashBang = "FLASH_BANG"
-    case cooldown = "COOLDOWN"
-
-    var id: String { rawValue }
-
-    var labelAr: String {
-        self == .flashBang ? "صاعقة" : "مبرد"
-    }
-
-    var colorHex: UInt32 {
-        self == .flashBang ? 0xFFFFFF : 0x00E5FF
-    }
-}
-
-enum LightWarsCatalog {
-    static let blasters: [BlasterItem] = [
-        BlasterItem(id: "viper", nameAr: "فايبر", category: .pistol, rarity: .common, damage: 25, rpm: 306, magazineSize: 17, reloadSeconds: 1.35, fireMode: .semi, heatPerShot: 0.06, coolRatePerSec: 0.34, beamColorHex: 0xFFD166, pelletCount: 1, spreadRad: 0.008, recoilKick: 0.55, featureAr: "سلاح بداية متوازن بـ17 طلقة"),
-        BlasterItem(id: "onyx", nameAr: "أونيكس", category: .pistol, rarity: .common, damage: 43, rpm: 170, magazineSize: 8, reloadSeconds: 1.45, fireMode: .semi, heatPerShot: 0.11, coolRatePerSec: 0.30, beamColorHex: 0xFFB703, pelletCount: 1, spreadRad: 0.006, recoilKick: 0.85, featureAr: "مسدس بضرر عالٍ للطلقات الدقيقة"),
-        BlasterItem(id: "piranha", nameAr: "بيرانا", category: .pistol, rarity: .common, damage: 9, rpm: 870, magazineSize: 30, reloadSeconds: 1.60, fireMode: .auto, heatPerShot: 0.036, coolRatePerSec: 0.36, beamColorHex: 0xFFC857, pelletCount: 1, spreadRad: 0.022, recoilKick: 0.35, featureAr: "مسدس آلي سريع جداً"),
-        BlasterItem(id: "volt", nameAr: "فولت", category: .pistol, rarity: .epic, damage: 58, rpm: 144, magazineSize: 6, reloadSeconds: 1.75, fireMode: .semi, heatPerShot: 0.15, coolRatePerSec: 0.28, beamColorHex: 0xFF9F1C, pelletCount: 1, spreadRad: 0.005, recoilKick: 1.0, featureAr: "ريفولفر ثقيل بـ6 طلقات قاتلة"),
-        BlasterItem(id: "condor", nameAr: "كوندور", category: .pistol, rarity: .legendary, damage: 57, rpm: 131, magazineSize: 7, reloadSeconds: 1.80, fireMode: .semi, heatPerShot: 0.145, coolRatePerSec: 0.28, beamColorHex: 0xFFD166, pelletCount: 1, spreadRad: 0.005, recoilKick: 1.1, featureAr: "ماغنوم أسطوري بقوة هائلة"),
-        BlasterItem(id: "hornet", nameAr: "هورنت", category: .smg, rarity: .common, damage: 11, rpm: 698, magazineSize: 30, reloadSeconds: 1.70, fireMode: .auto, heatPerShot: 0.042, coolRatePerSec: 0.34, beamColorHex: 0xFFD166, pelletCount: 1, spreadRad: 0.018, recoilKick: 0.38, featureAr: "رشاش خفيف سريع الحركة"),
-        BlasterItem(id: "mongoose", nameAr: "مانغوس", category: .smg, rarity: .rare, damage: 12, rpm: 625, magazineSize: 30, reloadSeconds: 1.65, fireMode: .auto, heatPerShot: 0.045, coolRatePerSec: 0.35, beamColorHex: 0xFFCA3A, pelletCount: 1, spreadRad: 0.014, recoilKick: 0.42, featureAr: "رشاش تكتيكي بثبات ممتاز"),
-        BlasterItem(id: "locust", nameAr: "لوكست", category: .smg, rarity: .rare, damage: 10, rpm: 750, magazineSize: 40, reloadSeconds: 1.85, fireMode: .auto, heatPerShot: 0.036, coolRatePerSec: 0.35, beamColorHex: 0xFFC857, pelletCount: 1, spreadRad: 0.020, recoilKick: 0.34, featureAr: "مخزن ضخم 40 طلقة"),
-        BlasterItem(id: "mantis", nameAr: "مانتيس", category: .smg, rarity: .epic, damage: 9, rpm: 896, magazineSize: 32, reloadSeconds: 1.55, fireMode: .auto, heatPerShot: 0.034, coolRatePerSec: 0.38, beamColorHex: 0xFFE066, pelletCount: 1, spreadRad: 0.017, recoilKick: 0.32, featureAr: "أعلى سرعة في فئة الرشاشات"),
-        BlasterItem(id: "gepard", nameAr: "غيبارد", category: .rifle, rarity: .common, damage: 13, rpm: 588, magazineSize: 30, reloadSeconds: 1.90, fireMode: .auto, heatPerShot: 0.050, coolRatePerSec: 0.30, beamColorHex: 0xFFD166, pelletCount: 1, spreadRad: 0.012, recoilKick: 0.52, featureAr: "بندقية هجومية متوازنة"),
-        BlasterItem(id: "stingray", nameAr: "ستينغراي", category: .rifle, rarity: .rare, damage: 14, rpm: 545, magazineSize: 30, reloadSeconds: 1.85, fireMode: .auto, heatPerShot: 0.052, coolRatePerSec: 0.31, beamColorHex: 0xFFC857, pelletCount: 1, spreadRad: 0.011, recoilKick: 0.50, featureAr: "دقة عالية وارتداد منخفض"),
-        BlasterItem(id: "rattler", nameAr: "راتلر", category: .rifle, rarity: .rare, damage: 19, rpm: 480, magazineSize: 21, reloadSeconds: 1.80, fireMode: .burst, heatPerShot: 0.048, coolRatePerSec: 0.33, beamColorHex: 0xFFB703, pelletCount: 1, spreadRad: 0.008, recoilKick: 0.56, featureAr: "دفعات ثلاثية دقيقة"),
-        BlasterItem(id: "kodiak", nameAr: "كودياك", category: .rifle, rarity: .rare, damage: 17, rpm: 451, magazineSize: 24, reloadSeconds: 1.95, fireMode: .auto, heatPerShot: 0.060, coolRatePerSec: 0.29, beamColorHex: 0xFFCA3A, pelletCount: 1, spreadRad: 0.010, recoilKick: 0.62, featureAr: "بندقية قتالية متينة"),
-        BlasterItem(id: "osprey", nameAr: "أوسبري", category: .rifle, rarity: .epic, damage: 15, rpm: 522, magazineSize: 27, reloadSeconds: 1.85, fireMode: .auto, heatPerShot: 0.049, coolRatePerSec: 0.32, beamColorHex: 0xFFD166, pelletCount: 1, spreadRad: 0.008, recoilKick: 0.44, featureAr: "بندقية كاتمة بثبات عالٍ"),
-        BlasterItem(id: "bison", nameAr: "بايسون", category: .rifle, rarity: .epic, damage: 21, rpm: 368, magazineSize: 20, reloadSeconds: 2.00, fireMode: .auto, heatPerShot: 0.072, coolRatePerSec: 0.28, beamColorHex: 0xFF9F1C, pelletCount: 1, spreadRad: 0.009, recoilKick: 0.72, featureAr: "بندقية معركة ثقيلة"),
-        BlasterItem(id: "caracal", nameAr: "كاراكال", category: .rifle, rarity: .legendary, damage: 18, rpm: 448, magazineSize: 23, reloadSeconds: 1.70, fireMode: .auto, heatPerShot: 0.052, coolRatePerSec: 0.33, beamColorHex: 0xFFE066, pelletCount: 1, spreadRad: 0.007, recoilKick: 0.46, featureAr: "بندقية نخبوية سرية"),
-        BlasterItem(id: "longbow", nameAr: "لونغبو", category: .rifle, rarity: .epic, damage: 52, rpm: 150, magazineSize: 8, reloadSeconds: 2.10, fireMode: .semi, heatPerShot: 0.145, coolRatePerSec: 0.25, beamColorHex: 0xFFB703, pelletCount: 1, spreadRad: 0.003, recoilKick: 0.95, featureAr: "قناص تكتيكي دقيق"),
-        BlasterItem(id: "kestrel", nameAr: "كيستريل", category: .rifle, rarity: .legendary, damage: 93, rpm: 80, magazineSize: 4, reloadSeconds: 2.35, fireMode: .semi, heatPerShot: 0.22, coolRatePerSec: 0.23, beamColorHex: 0xFFD166, pelletCount: 1, spreadRad: 0.001, recoilKick: 1.25, featureAr: "قناصة أسطورية بضرر 93"),
-        BlasterItem(id: "squall", nameAr: "سكوال", category: .shotgun, rarity: .rare, damage: 56, rpm: 143, magazineSize: 5, reloadSeconds: 2.10, fireMode: .shotgun, heatPerShot: 0.16, coolRatePerSec: 0.26, beamColorHex: 0xFF9F1C, pelletCount: 5, spreadRad: 0.055, recoilKick: 1.15, featureAr: "شوتقن 5 طلقات سريعة"),
-        BlasterItem(id: "breaker", nameAr: "بريكر", category: .shotgun, rarity: .epic, damage: 77, rpm: 98, magazineSize: 4, reloadSeconds: 2.20, fireMode: .shotgun, heatPerShot: 0.20, coolRatePerSec: 0.25, beamColorHex: 0xFF8800, pelletCount: 6, spreadRad: 0.062, recoilKick: 1.25, featureAr: "شوتقن بمب أكشن"),
-        BlasterItem(id: "warthog", nameAr: "وارثوغ", category: .shotgun, rarity: .epic, damage: 95, rpm: 168, magazineSize: 2, reloadSeconds: 1.75, fireMode: .shotgun, heatPerShot: 0.26, coolRatePerSec: 0.26, beamColorHex: 0xFF6B00, pelletCount: 7, spreadRad: 0.068, recoilKick: 1.40, featureAr: "شوتقن مزدوج السبطانة"),
-        BlasterItem(id: "mammoth", nameAr: "ماموث", category: .heavy, rarity: .epic, damage: 16, rpm: 896, magazineSize: 46, reloadSeconds: 2.80, fireMode: .auto, heatPerShot: 0.025, coolRatePerSec: 0.28, beamColorHex: 0xFFD166, pelletCount: 1, spreadRad: 0.022, recoilKick: 0.45, featureAr: "رشاش ثقيل 46 طلقة"),
-        BlasterItem(id: "havoc", nameAr: "هافوك", category: .heavy, rarity: .legendary, damage: 188, rpm: 22, magazineSize: 1, reloadSeconds: 2.60, fireMode: .rocket, heatPerShot: 0.42, coolRatePerSec: 0.22, beamColorHex: 0xFF4D00, pelletCount: 1, spreadRad: 0.002, recoilKick: 1.55, featureAr: "قاذف صواريخ أسطوري")
-    ]
-
-    static let starterIds: Set<String> = ["viper", "onyx"]
-
-    static func blaster(byId id: String) -> BlasterItem {
-        blasters.first { $0.id == id } ?? blasters[0]
-    }
-}
-
 enum GunsmithCatalog {
     static let items: [GunsmithItem] = [
         // Optics
-        GunsmithItem(id: "optic_iron", slot: .optic, nameAr: "نيشان قياسي", descAr: "رؤية مفتوحة متوازنة", rarity: .common),
-        GunsmithItem(id: "optic_reddot", slot: .optic, nameAr: "نقطة حمراء", descAr: "دقة أوضح وسريعة", rarity: .common, spreadMult: 0.88, colorHex: 0xD31F3C),
-        GunsmithItem(id: "optic_holo", slot: .optic, nameAr: "هولوغرافي", descAr: "إطار واسع مع ثبات", rarity: .rare, spreadMult: 0.80, recoilMult: 0.94, colorHex: 0x0088FF),
-        GunsmithItem(id: "optic_scout", slot: .optic, nameAr: "قناص خفيف", descAr: "دقة بعيدة و+2 ضرر", rarity: .epic, damageDelta: 2, spreadMult: 0.72, colorHex: 0x6D28D9),
-        GunsmithItem(id: "optic_thermal", slot: .optic, nameAr: "حراري تكتيكي", descAr: "رصد حاد و+3 ضرر", rarity: .legendary, damageDelta: 3, spreadMult: 0.65, recoilMult: 0.90, colorHex: 0xD99300),
+        GunsmithItem(id: "optic_iron", slot: .optic, nameAr: "نيشان قياسي", descAr: "رؤية مفتوحة متوازنة وسريعة", defaultUnlocked: true),
+        GunsmithItem(id: "optic_reddot", slot: .optic, nameAr: "نقطة حمراء", descAr: "تحديد أوضح وتقليل التشتت", requiredLevel: 2, spreadMultiplier: 0.88, colorHex: 0xD31F3C),
+        GunsmithItem(id: "optic_holo", slot: .optic, nameAr: "منظار هولوغرافي", descAr: "إطار واسع مع دقة ممتازة", rarity: .rare, requiredLevel: 3, spreadMultiplier: 0.80, recoilMultiplier: 0.94, colorHex: 0x0088FF),
+        GunsmithItem(id: "optic_scout", slot: .optic, nameAr: "منظار قناص خفيف", descAr: "دقة بعيدة للمواجهات المفتوحة", rarity: .epic, requiredLevel: 5, damageDelta: 2, spreadMultiplier: 0.72, colorHex: 0x6D28D9),
+        GunsmithItem(id: "optic_thermal", slot: .optic, nameAr: "حراري تكتيكي", descAr: "رصد حاد وثبات أقصى عند الإطلاق", rarity: .legendary, requiredLevel: 8, damageDelta: 3, spreadMultiplier: 0.65, recoilMultiplier: 0.90, colorHex: 0xD99300),
         // Emitters
-        GunsmithItem(id: "emit_std", slot: .emitter, nameAr: "فوهة قياسية", descAr: "أداء المصنع الأصلي", rarity: .common),
-        GunsmithItem(id: "emit_focus", slot: .emitter, nameAr: "مكثف الطاقة", descAr: "+6% ضرر وحرارة أقل", rarity: .common, damagePercent: 0.06, heatMult: 0.95),
-        GunsmithItem(id: "emit_suppress", slot: .emitter, nameAr: "مثبّت صوتي", descAr: "ارتداد وحرارة أقل", rarity: .rare, heatMult: 0.86, recoilMult: 0.84, colorHex: 0x0E9AA7),
-        GunsmithItem(id: "emit_plasma", slot: .emitter, nameAr: "مضخّم بلازما", descAr: "+12% ضرر لكل طلقة", rarity: .epic, damagePercent: 0.12, heatMult: 0.96, colorHex: 0x7B3FE4),
-        GunsmithItem(id: "emit_apex", slot: .emitter, nameAr: "فوهة أبيكس", descAr: "+16% ضرر وسرعة إطلاق", rarity: .legendary, damagePercent: 0.16, rpmDelta: 22, heatMult: 0.90, colorHex: 0xD99300),
+        GunsmithItem(id: "emit_std", slot: .emitter, nameAr: "فوهة قياسية", descAr: "أداء المصنع الأصلي", defaultUnlocked: true),
+        GunsmithItem(id: "emit_focus", slot: .emitter, nameAr: "مكثف الطاقة", descAr: "يرفع تركيز الشعاع ويزيد الضرر", requiredLevel: 2, damagePercent: 0.06, heatMultiplier: 0.95),
+        GunsmithItem(id: "emit_suppress", slot: .emitter, nameAr: "مثبّت صوتي", descAr: "يقلل الارتداد ويحافظ على الحرارة", rarity: .rare, requiredLevel: 4, heatMultiplier: 0.86, recoilMultiplier: 0.84, colorHex: 0x0E9AA7),
+        GunsmithItem(id: "emit_plasma", slot: .emitter, nameAr: "مضخّم البلازما", descAr: "زيادة ملحوظة في ضرر كل طلقة", rarity: .epic, requiredLevel: 6, damagePercent: 0.12, heatMultiplier: 0.96, colorHex: 0x7B3FE4),
+        GunsmithItem(id: "emit_apex", slot: .emitter, nameAr: "فوهة أبيكس", descAr: "توازن أسطوري بين الضرر والسرعة", rarity: .legendary, requiredLevel: 10, damagePercent: 0.16, rpmDelta: 22, heatMultiplier: 0.90, colorHex: 0xD99300),
         // Grips
-        GunsmithItem(id: "grip_std", slot: .grip, nameAr: "مقبض قياسي", descAr: "تحكم أساسي", rarity: .common),
-        GunsmithItem(id: "grip_rubber", slot: .grip, nameAr: "مقبض مطاطي", descAr: "ثبات أفضل", rarity: .common, recoilMult: 0.88, colorHex: 0x242934),
-        GunsmithItem(id: "grip_angled", slot: .grip, nameAr: "مقبض مائل", descAr: "تلقيم أسرع 14%", rarity: .rare, reloadMult: 0.86, recoilMult: 0.90, colorHex: 0x0088FF),
-        GunsmithItem(id: "grip_carbon", slot: .grip, nameAr: "مقبض كربوني", descAr: "تلقيم أسرع 22%", rarity: .epic, reloadMult: 0.78, recoilMult: 0.80, colorHex: 0xD31F3C),
+        GunsmithItem(id: "grip_std", slot: .grip, nameAr: "مقبض قياسي", descAr: "تحكم أساسي مريح", defaultUnlocked: true),
+        GunsmithItem(id: "grip_rubber", slot: .grip, nameAr: "مقبض مطاطي", descAr: "قبضة ثابتة تقلل الارتداد", defaultUnlocked: true, recoilMultiplier: 0.88, colorHex: 0x242934),
+        GunsmithItem(id: "grip_angled", slot: .grip, nameAr: "مقبض أمامي مائل", descAr: "تبديل وتلقيم أسرع للغرف الضيقة", rarity: .rare, requiredLevel: 3, reloadMultiplier: 0.86, recoilMultiplier: 0.90, colorHex: 0x0088FF),
+        GunsmithItem(id: "grip_carbon", slot: .grip, nameAr: "مقبض كربوني رياضي", descAr: "أقصى سرعة تلقيم وثبات", rarity: .epic, requiredLevel: 7, reloadMultiplier: 0.78, recoilMultiplier: 0.80, colorHex: 0xD31F3C),
         // Lasers
-        GunsmithItem(id: "laser_off", slot: .laser, nameAr: "بدون ليزر", descAr: "بدون مؤشر", rarity: .common),
-        GunsmithItem(id: "laser_tac", slot: .laser, nameAr: "ليزر تكتيكي", descAr: "دقة أعلى", rarity: .rare, spreadMult: 0.90, colorHex: 0x16A35B),
-        GunsmithItem(id: "laser_lock", slot: .laser, nameAr: "قفل سريع", descAr: "سرعة وثبات للدفعات", rarity: .epic, rpmDelta: 18, spreadMult: 0.82, colorHex: 0xD31F3C),
-        GunsmithItem(id: "laser_dual", slot: .laser, nameAr: "ليزر مزدوج", descAr: "شعاع مزدوج فائق الدقة", rarity: .legendary, spreadMult: 0.74, recoilMult: 0.88, colorHex: 0xD99300),
-        // Energy Cells
-        GunsmithItem(id: "cell_std", slot: .cell, nameAr: "خلية قياسية", descAr: "سعة قياسية", rarity: .common),
-        GunsmithItem(id: "cell_ext", slot: .cell, nameAr: "خلية موسّعة", descAr: "+4 طلقات", rarity: .common, magBonus: 4, colorHex: 0x0088FF),
-        GunsmithItem(id: "cell_cryo", slot: .cell, nameAr: "خلية مبردة", descAr: "تبريد فائق", rarity: .rare, heatMult: 0.82, coolBonus: 0.10, colorHex: 0x0E9AA7),
-        GunsmithItem(id: "cell_overdrive", slot: .cell, nameAr: "أوفردرايف", descAr: "+6 طلقات وتبريد فائق", rarity: .legendary, magBonus: 6, heatMult: 0.85, coolBonus: 0.14, colorHex: 0xD99300),
+        GunsmithItem(id: "laser_off", slot: .laser, nameAr: "بدون ليزر", descAr: "وضع اقتصادي بدون مؤشر", defaultUnlocked: true),
+        GunsmithItem(id: "laser_tac", slot: .laser, nameAr: "ليزر تكتيكي", descAr: "يحسّن دقة الإطلاق السريع", rarity: .rare, requiredLevel: 2, spreadMultiplier: 0.90, colorHex: 0x16A35B),
+        GunsmithItem(id: "laser_lock", slot: .laser, nameAr: "مؤشر قفل سريع", descAr: "يزيد ثبات الدفعات المتتالية", rarity: .epic, requiredLevel: 5, rpmDelta: 18, spreadMultiplier: 0.82, colorHex: 0xD31F3C),
+        GunsmithItem(id: "laser_dual", slot: .laser, nameAr: "ليزر مزدوج النطاق", descAr: "دقة فائقة وتقليل ملحوظ للارتداد", rarity: .legendary, requiredLevel: 9, spreadMultiplier: 0.74, recoilMultiplier: 0.88, colorHex: 0xD99300),
+        // Cells
+        GunsmithItem(id: "cell_std", slot: .cell, nameAr: "خلية قياسية", descAr: "سعة وتبريد قياسيان", defaultUnlocked: true),
+        GunsmithItem(id: "cell_ext", slot: .cell, nameAr: "خلية موسّعة", descAr: "مخزن أكبر لقتال أطول", requiredLevel: 2, magBonus: 4, colorHex: 0x0088FF),
+        GunsmithItem(id: "cell_cryo", slot: .cell, nameAr: "خلية مبردة فائقاً", descAr: "تبريد أسرع ومقاومة عالية للسخونة", rarity: .rare, requiredLevel: 4, heatMultiplier: 0.82, coolBonus: 0.10, colorHex: 0x0E9AA7),
+        GunsmithItem(id: "cell_overdrive", slot: .cell, nameAr: "خلية أوفردرايف", descAr: "سعة إضافية + تبريد فوري محسّن", rarity: .legendary, requiredLevel: 8, magBonus: 6, heatMultiplier: 0.85, coolBonus: 0.14, colorHex: 0xD99300),
         // Finishes
-        GunsmithItem(id: "finish_factory", slot: .finish, nameAr: "المصنع", descAr: "رمادي صناعي", rarity: .common, colorHex: 0xE8E4DC, accentHex: 0x14171D),
-        GunsmithItem(id: "finish_ceramic", slot: .finish, nameAr: "أبيض سيراميكي", descAr: "مستوحى من The Finals", rarity: .common, colorHex: 0xFAF8F4, accentHex: 0xD31F3C),
-        GunsmithItem(id: "finish_carbon", slot: .finish, nameAr: "كربون ليلي", descAr: "مطفي داكن", rarity: .rare, colorHex: 0x1D222B, accentHex: 0x9BA5B6),
-        GunsmithItem(id: "finish_titanium", slot: .finish, nameAr: "تيتانيوم ألفا", descAr: "أزرق معدني", rarity: .rare, colorHex: 0x0B2545, accentHex: 0x29A0FF),
-        GunsmithItem(id: "finish_crimson", slot: .finish, nameAr: "قرمزي البث", descAr: "إصدار البطولة", rarity: .epic, colorHex: 0x4A0E17, accentHex: 0xFF3B52),
-        GunsmithItem(id: "finish_gold", slot: .finish, nameAr: "ذهبي ملكي", descAr: "أسطوري الموسم 1", rarity: .legendary, colorHex: 0x2B2110, accentHex: 0xF5B700),
+        GunsmithItem(id: "finish_factory", slot: .finish, nameAr: "تشطيب المصنع", descAr: "المظهر الرسمي الأصلي للسلاح", defaultUnlocked: true, colorHex: 0xE8E4DC, accentHex: 0x14171D),
+        GunsmithItem(id: "finish_ceramic", slot: .finish, nameAr: "أبيض سيراميكي", descAr: "طلاء لامع مستوحى من The Finals", defaultUnlocked: true, colorHex: 0xFAF8F4, accentHex: 0xD31F3C),
+        GunsmithItem(id: "finish_carbon", slot: .finish, nameAr: "كربون ليلي", descAr: "ألياف كربون داكنة مطفية", rarity: .rare, requiredLevel: 3, colorHex: 0x1D222B, accentHex: 0x9BA5B6),
+        GunsmithItem(id: "finish_titanium", slot: .finish, nameAr: "تيتانيوم ألفا", descAr: "أزرق معدني حاد وتباين عالٍ", rarity: .rare, requiredLevel: 4, colorHex: 0x0B2545, accentHex: 0x29A0FF),
+        GunsmithItem(id: "finish_crimson", slot: .finish, nameAr: "قرمزي البث", descAr: "إصدار البطولة باللون الأحمر القاني", rarity: .epic, requiredLevel: 6, colorHex: 0x4A0E17, accentHex: 0xFF3B52),
+        GunsmithItem(id: "finish_gold", slot: .finish, nameAr: "ذهبي ملكي", descAr: "إصدار الموسم الأول الأسطوري", rarity: .legendary, requiredLevel: 10, colorHex: 0x2B2110, accentHex: 0xF5B700),
         // Beams
-        GunsmithItem(id: "beam_gold", slot: .beam, nameAr: "ذهبي", descAr: "شعاع قياسي", rarity: .common, colorHex: 0xFFD166),
-        GunsmithItem(id: "beam_alpha", slot: .beam, nameAr: "أزرق ألفا", descAr: "أزرق ساطع", rarity: .common, colorHex: 0x00D4FF),
-        GunsmithItem(id: "beam_crimson", slot: .beam, nameAr: "قرمزي برافو", descAr: "أحمر حاد", rarity: .rare, colorHex: 0xFF3B52),
-        GunsmithItem(id: "beam_emerald", slot: .beam, nameAr: "زمردي", descAr: "أخضر طاقي", rarity: .rare, colorHex: 0x22C574),
-        GunsmithItem(id: "beam_plasma", slot: .beam, nameAr: "بنفسجي", descAr: "بلازما مكثفة", rarity: .epic, colorHex: 0xA855F7),
-        GunsmithItem(id: "beam_hyper", slot: .beam, nameAr: "أبيض ليزري", descAr: "نقي فائق الوضوح", rarity: .legendary, colorHex: 0xFFFFFF),
+        GunsmithItem(id: "beam_gold", slot: .beam, nameAr: "ذهبي قياسي", descAr: "شعاع الليزر الافتراضي", defaultUnlocked: true, colorHex: 0xFFD166, accentHex: 0xD99300),
+        GunsmithItem(id: "beam_alpha", slot: .beam, nameAr: "أزرق ألفا", descAr: "طلقات زرقاء ساطعة", defaultUnlocked: true, colorHex: 0x00D4FF, accentHex: 0x0088FF),
+        GunsmithItem(id: "beam_crimson", slot: .beam, nameAr: "قرمزي برافو", descAr: "شعاع أحمر تنافسي حاد", rarity: .rare, requiredLevel: 3, colorHex: 0xFF3B52, accentHex: 0xD31F3C),
+        GunsmithItem(id: "beam_emerald", slot: .beam, nameAr: "زمردي طاقي", descAr: "شعاع أخضر فائق الوضوح", rarity: .rare, requiredLevel: 4, colorHex: 0x22C574, accentHex: 0x16A35B),
+        GunsmithItem(id: "beam_plasma", slot: .beam, nameAr: "بنفسجي بلازمي", descAr: "طاقة بنفسجية مكثفة", rarity: .epic, requiredLevel: 6, colorHex: 0xA855F7, accentHex: 0x6D28D9),
+        GunsmithItem(id: "beam_hyper", slot: .beam, nameAr: "أبيض ليزري", descAr: "شعاع بلازما أبيض نقي", rarity: .legendary, requiredLevel: 9, colorHex: 0xFFFFFF, accentHex: 0x00D4FF),
         // Charms
-        GunsmithItem(id: "charm_none", slot: .charm, nameAr: "بدون تعليقة", descAr: "مظهر نظيف", rarity: .common),
-        GunsmithItem(id: "charm_shield", slot: .charm, nameAr: "درع ألفا", descAr: "تعليقة تكتيكية", rarity: .common, colorHex: 0x0088FF),
-        GunsmithItem(id: "charm_bolt", slot: .charm, nameAr: "صاعقة", descAr: "شارة السرعة", rarity: .rare, colorHex: 0xF5B700),
-        GunsmithItem(id: "charm_star", slot: .charm, nameAr: "نجمة القناص", descAr: "دقة عالية", rarity: .epic, colorHex: 0xD31F3C),
-        GunsmithItem(id: "charm_crown", slot: .charm, nameAr: "تاج البطل", descAr: "لمتصدري المواجهات", rarity: .legendary, colorHex: 0xF5B700),
-        // Tag Cards
-        GunsmithItem(id: "card_broadcast", slot: .tagCard, nameAr: "بث الصناعي", descAr: "هوية الموسم 1", rarity: .common, colorHex: 0x14171D, accentHex: 0xD31F3C),
-        GunsmithItem(id: "card_alpha", slot: .tagCard, nameAr: "فرقة ألفا", descAr: "شارة زرقاء", rarity: .common, colorHex: 0x0B2545, accentHex: 0x29A0FF)
+        GunsmithItem(id: "charm_none", slot: .charm, nameAr: "بدون تعليقة", descAr: "مظهر نظيف للسلاح", defaultUnlocked: true),
+        GunsmithItem(id: "charm_shield", slot: .charm, nameAr: "درع ألفا", descAr: "تعليقة الفرسان التكتيكية", defaultUnlocked: true, colorHex: 0x0088FF),
+        GunsmithItem(id: "charm_bolt", slot: .charm, nameAr: "صاعقة البرق", descAr: "شارة السرعة والإطلاق الفوري", rarity: .rare, requiredLevel: 3, colorHex: 0xF5B700),
+        GunsmithItem(id: "charm_star", slot: .charm, nameAr: "نجمة القناص", descAr: "لأصحاب الإصابات الدقيقة", rarity: .epic, requiredLevel: 5, colorHex: 0xD31F3C),
+        GunsmithItem(id: "charm_crown", slot: .charm, nameAr: "تاج البطل", descAr: "تُمنح لمتصدري المواجهات", rarity: .legendary, requiredLevel: 8, colorHex: 0xF5B700),
+        GunsmithItem(id: "charm_core", slot: .charm, nameAr: "نواة البلازما", descAr: "تعليقة الموسم الأول النادرة", rarity: .legendary, requiredLevel: 11, colorHex: 0xA855F7),
+        // Tag cards
+        GunsmithItem(id: "card_broadcast", slot: .tagCard, nameAr: "بث الصناعي", descAr: "هوية الموسم الأول الأساسية", defaultUnlocked: true, colorHex: 0x14171D, accentHex: 0xD31F3C),
+        GunsmithItem(id: "card_alpha", slot: .tagCard, nameAr: "فرقة ألفا", descAr: "شعار أزرق تكتيكي للغرف المحلية", defaultUnlocked: true, colorHex: 0x0B2545, accentHex: 0x29A0FF),
+        GunsmithItem(id: "card_volt", slot: .tagCard, nameAr: "تيار فولت", descAr: "تصميم ذهبي فائق الوضوح", rarity: .rare, requiredLevel: 3, colorHex: 0x2B2110, accentHex: 0xF5B700),
+        GunsmithItem(id: "card_emerald", slot: .tagCard, nameAr: "درع الزمرد", descAr: "شارة الصمود والدفاع", rarity: .rare, requiredLevel: 4, colorHex: 0x0D2B1F, accentHex: 0x22C574),
+        GunsmithItem(id: "card_phantom", slot: .tagCard, nameAr: "طيف البنفسج", descAr: "بطاقة ملحمية نادرة", rarity: .epic, requiredLevel: 7, colorHex: 0x26123B, accentHex: 0xA78BFA),
+        GunsmithItem(id: "card_champion", slot: .tagCard, nameAr: "بطل الموسم 1", descAr: "بطاقة النخبة الأسطورية", rarity: .legendary, requiredLevel: 12, colorHex: 0x3E0B14, accentHex: 0xF5B700)
     ]
+
+    static let defaultUnlockedIds: Set<String> = Set(items.filter { $0.defaultUnlocked }.map { $0.id })
 
     static func items(for slot: AttachmentSlot) -> [GunsmithItem] {
         items.filter { $0.slot == slot }
     }
 
-    static func item(byId id: String) -> GunsmithItem? {
+    static func item(id: String) -> GunsmithItem? {
         items.first { $0.id == id }
     }
 
-    static func applyCustomization(base: BlasterItem, custom: BlasterCustomization) -> BlasterItem {
-        let mods: [GunsmithItem] = [
-            item(byId: custom.opticId),
-            item(byId: custom.emitterId),
-            item(byId: custom.gripId),
-            item(byId: custom.laserId),
-            item(byId: custom.cellId)
-        ].compactMap { $0 }
+    static func isUnlocked(_ item: GunsmithItem, unlockedCosmetics: Set<String>, level: Int) -> Bool {
+        item.defaultUnlocked || unlockedCosmetics.contains(item.id) || level >= item.requiredLevel
+    }
 
-        var result = base
-        let flatDmg = mods.reduce(0) { $0 + $1.damageDelta }
-        let pctDmg = mods.reduce(Float(0)) { $0 + $1.damagePercent }
-        result.damage = max(base.damage, Int((Float(base.damage + flatDmg) * (1.0 + pctDmg)).rounded()))
-        result.rpm = min(1200, max(base.rpm, base.rpm + mods.reduce(0) { $0 + $1.rpmDelta }))
-        if base.fireMode != .rocket {
-            result.magazineSize = max(1, base.magazineSize + mods.reduce(0) { $0 + $1.magBonus })
-        }
-        let reloadMult = max(0.65, min(1.0, mods.reduce(1.0) { $0 * $1.reloadMult }))
-        result.reloadSeconds = max(0.65, base.reloadSeconds * reloadMult)
-        let heatMult = max(Float(0.55), min(Float(1.0), mods.reduce(Float(1.0)) { $0 * $1.heatMult }))
-        result.heatPerShot = max(0.015, base.heatPerShot * heatMult)
-        result.coolRatePerSec = max(base.coolRatePerSec, base.coolRatePerSec + mods.reduce(Float(0)) { $0 + $1.coolBonus })
-        let spreadMult = max(Float(0.45), min(Float(1.0), mods.reduce(Float(1.0)) { $0 * $1.spreadMult }))
-        result.spreadRad = max(0.001, base.spreadRad * spreadMult)
-        let recoilMult = max(Float(0.55), min(Float(1.0), mods.reduce(Float(1.0)) { $0 * $1.recoilMult }))
-        result.recoilKick = max(0.18, base.recoilKick * recoilMult)
-        if let beam = item(byId: custom.beamId), beam.id != "beam_gold" {
-            result.beamColorHex = beam.colorHex
-        }
-        return result
-    }
-}
+    static func apply(_ custom: BlasterCustomization, to base: BlasterItem) -> BlasterItem {
+        let active = [custom.opticId, custom.emitterId, custom.gripId, custom.laserId, custom.cellId].compactMap { item(id: $0) }
+        let beam = item(id: custom.beamId)
 
-final class GameStore: ObservableObject {
-    static let developerCreditAr = "بشار فواز الهذلي"
-    static let brandNameAr = "نبض الليزر"
+        let flatDmg = active.reduce(0) { $0 + $1.damageDelta }
+        let pctDmg = active.reduce(Float(0)) { $0 + $1.damagePercent }
+        let dmg = max(base.damage, Int((Float(base.damage + flatDmg) * (1 + pctDmg)).rounded()))
+        let rpm = min(1200, max(base.rpm, base.rpm + active.reduce(0) { $0 + $1.rpmDelta }))
+        let magBonus = base.fireMode == .rocket ? 0 : active.reduce(0) { $0 + $1.magBonus }
+        let mag = max(1, base.magazineSize + magBonus)
+        let reloadMult = min(1.0, max(0.65, active.reduce(Float(1)) { $0 * $1.reloadMultiplier }))
+        let reloadMs = max(650, Int(Float(base.reloadMs) * reloadMult))
+        let heatMult = min(1.0, max(0.55, active.reduce(Float(1)) { $0 * $1.heatMultiplier }))
+        let heat = max(0.015, base.heatPerShot * heatMult)
+        let cool = max(base.coolRatePerSec, base.coolRatePerSec + active.reduce(Float(0)) { $0 + $1.coolBonus })
+        let spreadMult = min(1.0, max(0.45, active.reduce(Float(1)) { $0 * $1.spreadMultiplier }))
+        let spread = max(0.001, base.spreadNorm * spreadMult)
+        let recoilMult = min(1.0, max(0.55, active.reduce(Float(1)) { $0 * $1.recoilMultiplier }))
+        let recoil = max(0.18, base.recoilKick * recoilMult)
+        let hex = (beam != nil && beam?.id != "beam_gold") ? beam!.colorHex : base.bulletHex
 
-    @Published var screen: GameScreen = .home
-    @Published var playerName: String {
-        didSet { UserDefaults.standard.set(playerName, forKey: "lp_player_name") }
-    }
-    @Published var selectedBlasterId: String {
-        didSet { UserDefaults.standard.set(selectedBlasterId, forKey: "lp_blaster_id") }
-    }
-    @Published var customization: BlasterCustomization {
-        didSet {
-            if let data = try? JSONEncoder().encode(customization) {
-                UserDefaults.standard.set(data, forKey: "lp_customization")
-            }
-        }
-    }
-    @Published var lBucks: Int {
-        didSet { UserDefaults.standard.set(lBucks, forKey: "lp_lbucks") }
-    }
-    @Published var totalEliminations: Int {
-        didSet { UserDefaults.standard.set(totalEliminations, forKey: "lp_elims") }
-    }
-    @Published var unlockedBlasterIds: Set<String>
-    @Published var soundEnabled: Bool = true
-    @Published var hapticsEnabled: Bool = true
-
-    var equippedBlaster: BlasterItem {
-        GunsmithCatalog.applyCustomization(
-            base: LightWarsCatalog.blaster(byId: selectedBlasterId),
-            custom: customization
+        return BlasterItem(
+            id: base.id, nameAr: base.nameAr, category: base.category, rarity: base.rarity,
+            damage: dmg, rpm: rpm, magazineSize: mag, reloadMs: reloadMs, fireMode: base.fireMode,
+            heatPerShot: heat, coolRatePerSec: cool, soundType: base.soundType, bulletHex: hex,
+            pelletCount: base.pelletCount, spreadNorm: spread, recoilKick: recoil, featureAr: base.featureAr
         )
     }
+}
+
+// MARK: - Season Pass (12 Tiers Matching Android SeasonPassCatalog)
+
+enum SeasonRewardType: String {
+    case lootBox, xpBoost, gadgetCharge, cosmeticItem, blasterUnlock
+}
+
+struct SeasonPassTier: Identifiable {
+    let tier: Int
+    let requiredLevel: Int
+    let titleAr: String
+    let subtitleAr: String
+    let rarity: LootRarity
+    let rewardType: SeasonRewardType
+    var lootRarity: LootRarity? = nil
+    var xpBonus: Int = 0
+    var flashAdd: Int = 0
+    var cooldownAdd: Int = 0
+    var cosmeticId: String? = nil
+    var blasterId: String? = nil
+
+    var id: Int { tier }
+}
+
+enum SeasonPassCatalog {
+    static let titleAr = "تذكرة الموسم الأول"
+    static let subtitleAr = "الموسم الافتتاحي • 12 مستوى مكافآت مجانية"
+
+    static let tiers: [SeasonPassTier] = [
+        SeasonPassTier(tier: 1, requiredLevel: 1, titleAr: "صندوق إمداد ترحيبي", subtitleAr: "صندوق عادي جاهز للاستلام الفوري", rarity: .common, rewardType: .lootBox, lootRarity: .common),
+        SeasonPassTier(tier: 2, requiredLevel: 2, titleAr: "نقطة حمراء + ليزر", subtitleAr: "منظار نقطة حمراء لزيادة الدقة", rarity: .common, rewardType: .cosmeticItem, cosmeticId: "optic_reddot"),
+        SeasonPassTier(tier: 3, requiredLevel: 3, titleAr: "سلاح: هورنت SMG", subtitleAr: "فتح رشاش هورنت الخفيف في الترسانة", rarity: .rare, rewardType: .blasterUnlock, blasterId: "hornet"),
+        SeasonPassTier(tier: 4, requiredLevel: 4, titleAr: "حزمة شحنات تكتيكية", subtitleAr: "+1 قنبلة صاعقة و +1 مبرد سلاح", rarity: .rare, rewardType: .gadgetCharge, flashAdd: 1, cooldownAdd: 1),
+        SeasonPassTier(tier: 5, requiredLevel: 5, titleAr: "صندوق نادر", subtitleAr: "فرصة عالية لفتح أسلحة نادرة وملحمية", rarity: .rare, rewardType: .lootBox, lootRarity: .rare),
+        SeasonPassTier(tier: 6, requiredLevel: 6, titleAr: "طلاء: قرمزي البث", subtitleAr: "تشطيب حصري للموسم الأول", rarity: .epic, rewardType: .cosmeticItem, cosmeticId: "finish_crimson"),
+        SeasonPassTier(tier: 7, requiredLevel: 7, titleAr: "دفعة خبرة +250", subtitleAr: "تسرّع تقدمك نحو المستويات الأسطورية", rarity: .rare, rewardType: .xpBoost, xpBonus: 250),
+        SeasonPassTier(tier: 8, requiredLevel: 8, titleAr: "تعليقة: تاج البطل", subtitleAr: "تعليقة أسطورية لسلاحك في البطولة", rarity: .legendary, rewardType: .cosmeticItem, cosmeticId: "charm_crown"),
+        SeasonPassTier(tier: 9, requiredLevel: 9, titleAr: "صندوق ملحمي", subtitleAr: "يضمن مكافأة من فئة ملحمي أو أعلى", rarity: .epic, rewardType: .lootBox, lootRarity: .epic),
+        SeasonPassTier(tier: 10, requiredLevel: 10, titleAr: "طلاء: ذهبي ملكي", subtitleAr: "أفخم تشطيب معدني للموسم الأول", rarity: .legendary, rewardType: .cosmeticItem, cosmeticId: "finish_gold"),
+        SeasonPassTier(tier: 11, requiredLevel: 11, titleAr: "سلاح: ستينغراي", subtitleAr: "بندقية حديثة بدقة وثبات استثنائي", rarity: .epic, rewardType: .blasterUnlock, blasterId: "stingray"),
+        SeasonPassTier(tier: 12, requiredLevel: 12, titleAr: "صندوق أسطوري + بطاقة البطل", subtitleAr: "أعلى جائزة في الموسم الأول بالكامل", rarity: .legendary, rewardType: .lootBox, lootRarity: .legendary, cosmeticId: "card_champion")
+    ]
+
+    static func claimableCount(level: Int, claimed: Set<Int>) -> Int {
+        tiers.filter { level >= $0.requiredLevel && !claimed.contains($0.tier) }.count
+    }
+}
+
+// MARK: - LAN & Social Models (Exact Match to Android LanNetworkManager JSON)
+
+struct MatchConfig: Codable, Equatable {
+    var mode: GameMode = .teams2v2
+    var durationSec: Int = 180
+    var maxHp: Int = 500
+    var friendlyFire: Bool = false
+    var respawnSec: Int = 4
+
+    var maxPlayers: Int { mode.maxPlayers }
+}
+
+struct PlayerState: Identifiable, Codable, Equatable {
+    var id: String
+    var name: String
+    var rank: Int = 1
+    var team: Team = .none
+    var hp: Int = 500
+    var maxHp: Int = 500
+    var score: Int = 0
+    var eliminations: Int = 0
+    var deaths: Int = 0
+    var isHost: Bool = false
+    var isEliminated: Bool = false
+    var respawnRemainingSec: Int = 0
+    var isFlashed: Bool = false
+    var blasterId: String = "viper"
+    var laserColorHex: Int64 = Int64(bitPattern: 0xFFFFD166)
+    var slotNumber: Int = 1
+    var outfitSigCompact: String = ""
+    var poseX: Float = 0
+    var poseY: Float = 0
+    var poseZ: Float = 0
+    var headingDeg: Float = 0
+    var trackingModeName: String = "ARKIT_360"
+}
+
+struct DiscoveredRoom: Identifiable, Equatable {
+    var id: String { hostIp }
+    var hostName: String
+    var hostIp: String
+    var port: Int
+    var roomCode: String
+    var mode: GameMode
+    var playerCount: Int
+    var maxPlayers: Int
+    var isStarted: Bool
+    var lastSeenMs: Int64
+}
+
+struct KillFeedEntry: Identifiable {
+    let id = UUID()
+    let text: String
+    let color: Color
+}
+
+struct LootBoxReward: Identifiable {
+    let id = UUID()
+    let rarity: LootRarity
+    let titleAr: String
+    let subtitleAr: String
+    let xpBonus: Int
+    let lBucksBonus: Int
+    let unlockedBlasterId: String?
+}
+
+struct MatchResultSummary {
+    let mode: GameMode
+    let victory: Bool
+    let winningLabelAr: String
+    let players: [PlayerState]
+    let localPlayerId: String
+    let xpEarned: Int
+    let lootBoxRarity: LootRarity?
+    let leveledUp: Bool
+}
+
+struct FriendItem: Identifiable, Codable, Equatable {
+    var id: String { friendCode }
+    var displayName: String
+    var friendCode: String
+    var level: Int
+    var wins: Int
+}
+
+struct LeaderboardEntry: Identifiable, Codable, Equatable {
+    var id: String
+    var name: String
+    var level: Int
+    var xp: Int
+    var wins: Int
+    var eliminations: Int
+    var isLocal: Bool = false
+}
+
+// MARK: - Persistent App Store (Matches Android GameUiState + GamePreferences)
+
+final class GameStore: ObservableObject {
+    @Published var screen: GameScreen = .home
+    @Published var hasCompletedAuthChoice: Bool = false
+    @Published var isGuest: Bool = true
+    @Published var authEmail: String? = nil
+
+    @Published var playerId: String
+    @Published var playerName: String = "مقاتل"
+    @Published var myFriendCode: String = ""
+    @Published var xp: Int = 0
+    @Published var level: Int = 1
+    @Published var totalWins: Int = 0
+    @Published var totalEliminations: Int = 0
+    @Published var lBucks: Int = 250
+
+    @Published var selectedBlasterId: String = "viper"
+    @Published var unlockedBlasterIds: Set<String> = LightWarsCatalog.starterIds
+    @Published var customization: BlasterCustomization = BlasterCustomization()
+    @Published var unlockedCosmetics: Set<String> = GunsmithCatalog.defaultUnlockedIds
+    @Published var claimedSeasonTiers: Set<Int> = []
+    @Published var pendingLootBoxes: [LootRarity] = [.common]
+    @Published var dailyLoginAvailable: Bool = true
+    @Published var lastLootReward: LootBoxReward? = nil
+
+    @Published var friends: [FriendItem] = []
+    @Published var leaderboard: [LeaderboardEntry] = []
+
+    // Settings
+    @Published var isDarkMode: Bool = false
+    @Published var soundEnabled: Bool = true
+    @Published var hapticsEnabled: Bool = true
+    @Published var cameraEnabled: Bool = true
+    @Published var gyroAimEnabled: Bool = true
+    @Published var lowPowerMode: Bool = false
+
+    // Battle HUD
+    @Published var ammoInMag: Int = 17
+    @Published var isReloading: Bool = false
+    @Published var reloadProgress: Double = 0
+    @Published var heat: Float = 0
+    @Published var isOverheated: Bool = false
+    @Published var flashCharges: Int = 2
+    @Published var cooldownCharges: Int = 2
+    @Published var isAds: Bool = false
+    @Published var inspectActive: Bool = false
+    @Published var damageFlashAlpha: Double = 0
+    @Published var flashedByEnemyAlpha: Double = 0
+    @Published var hitMarkerAlpha: Double = 0
+    @Published var killFeed: [KillFeedEntry] = []
+    @Published var countdownValue: Int = 0
+    @Published var lastMatchResult: MatchResultSummary? = nil
+    @Published var toastMessage: String? = nil
+
+    private let defaults = UserDefaults.standard
+
+    var baseBlaster: BlasterItem { LightWarsCatalog.blaster(id: selectedBlasterId) }
+    var selectedBlaster: BlasterItem { GunsmithCatalog.apply(customization, to: baseBlaster) }
+    var xpForNextLevel: Int { 150 + (level - 1) * 100 }
+    var xpProgress: Double { min(1, max(0, Double(xp) / Double(max(1, xpForNextLevel)))) }
+    var claimableSeasonCount: Int { SeasonPassCatalog.claimableCount(level: level, claimed: claimedSeasonTiers) }
 
     init() {
-        self.playerName = UserDefaults.standard.string(forKey: "lp_player_name") ?? "مقاتل-iOS"
-        self.selectedBlasterId = UserDefaults.standard.string(forKey: "lp_blaster_id") ?? "viper"
-        if let data = UserDefaults.standard.data(forKey: "lp_customization"),
-           let decoded = try? JSONDecoder().decode(BlasterCustomization.self, from: data) {
-            self.customization = decoded
+        let savedId = defaults.string(forKey: "lp_player_id")
+        if let savedId = savedId, !savedId.isEmpty {
+            self.playerId = savedId
         } else {
-            self.customization = BlasterCustomization()
+            let newId = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8))
+            defaults.set(newId, forKey: "lp_player_id")
+            self.playerId = newId
         }
-        self.lBucks = UserDefaults.standard.integer(forKey: "lp_lbucks")
-        self.totalEliminations = UserDefaults.standard.integer(forKey: "lp_elims")
-        // فتح الأسلحة الرئيسية للتجربة المستقلة مع بقاء خيار "أسلحتي"
-        self.unlockedBlasterIds = Set(LightWarsCatalog.blasters.map { $0.id })
+        load()
+        ammoInMag = selectedBlaster.magazineSize
+        syncLocalLeaderboard()
     }
-}
 
-extension Color {
-    init(hex: UInt32, alpha: Double = 1.0) {
-        let r = Double((hex >> 16) & 0xFF) / 255.0
-        let g = Double((hex >> 8) & 0xFF) / 255.0
-        let b = Double(hex & 0xFF) / 255.0
-        self.init(.sRGB, red: r, green: g, blue: b, opacity: alpha)
+    func load() {
+        hasCompletedAuthChoice = defaults.bool(forKey: "lp_auth_done")
+        isGuest = defaults.object(forKey: "lp_is_guest") as? Bool ?? true
+        authEmail = defaults.string(forKey: "lp_auth_email")
+        if let n = defaults.string(forKey: "lp_player_name"), !n.isEmpty { playerName = n }
+        if let code = defaults.string(forKey: "lp_friend_code"), !code.isEmpty {
+            myFriendCode = code
+        } else {
+            let alpha = Array("ABCDEFGHJKLMNPQRSTUVWXYZ23456789")
+            let generated = String((0..<6).map { _ in alpha.randomElement()! })
+            myFriendCode = generated
+            defaults.set(generated, forKey: "lp_friend_code")
+        }
+        xp = defaults.integer(forKey: "lp_xp")
+        level = max(1, defaults.integer(forKey: "lp_level"))
+        totalWins = defaults.integer(forKey: "lp_wins")
+        totalEliminations = defaults.integer(forKey: "lp_elims")
+        lBucks = defaults.object(forKey: "lp_lbucks") as? Int ?? 250
+        if let b = defaults.string(forKey: "lp_blaster") { selectedBlasterId = b }
+        if let arr = defaults.stringArray(forKey: "lp_unlocked_blasters"), !arr.isEmpty {
+            unlockedBlasterIds = Set(arr)
+        }
+        if let arr = defaults.stringArray(forKey: "lp_unlocked_cosmetics"), !arr.isEmpty {
+            unlockedCosmetics = Set(arr).union(GunsmithCatalog.defaultUnlockedIds)
+        }
+        if let data = defaults.data(forKey: "lp_custom"), let c = try? JSONDecoder().decode(BlasterCustomization.self, from: data) {
+            customization = c
+        }
+        if let arr = defaults.array(forKey: "lp_claimed_tiers") as? [Int] {
+            claimedSeasonTiers = Set(arr)
+        }
+        if let arr = defaults.stringArray(forKey: "lp_boxes") {
+            pendingLootBoxes = arr.compactMap { LootRarity(rawValue: $0) }
+        }
+        if let data = defaults.data(forKey: "lp_friends"), let f = try? JSONDecoder().decode([FriendItem].self, from: data) {
+            friends = f
+        }
+        isDarkMode = defaults.bool(forKey: "lp_dark_mode")
+        soundEnabled = defaults.object(forKey: "lp_sound") as? Bool ?? true
+        hapticsEnabled = defaults.object(forKey: "lp_haptics") as? Bool ?? true
+        cameraEnabled = defaults.object(forKey: "lp_camera") as? Bool ?? true
+        gyroAimEnabled = defaults.object(forKey: "lp_gyro") as? Bool ?? true
+        lowPowerMode = defaults.bool(forKey: "lp_low_power")
+        let lastDaily = defaults.double(forKey: "lp_last_daily")
+        dailyLoginAvailable = Date().timeIntervalSince1970 - lastDaily > 86400
     }
-}
 
-extension UIColor {
-    convenience init(hex: UInt32, alpha: CGFloat = 1.0) {
-        let r = CGFloat((hex >> 16) & 0xFF) / 255.0
-        let g = CGFloat((hex >> 8) & 0xFF) / 255.0
-        let b = CGFloat(hex & 0xFF) / 255.0
-        self.init(red: r, green: g, blue: b, alpha: alpha)
+    func save() {
+        defaults.set(hasCompletedAuthChoice, forKey: "lp_auth_done")
+        defaults.set(isGuest, forKey: "lp_is_guest")
+        defaults.set(authEmail, forKey: "lp_auth_email")
+        defaults.set(playerName, forKey: "lp_player_name")
+        defaults.set(xp, forKey: "lp_xp")
+        defaults.set(level, forKey: "lp_level")
+        defaults.set(totalWins, forKey: "lp_wins")
+        defaults.set(totalEliminations, forKey: "lp_elims")
+        defaults.set(lBucks, forKey: "lp_lbucks")
+        defaults.set(selectedBlasterId, forKey: "lp_blaster")
+        defaults.set(Array(unlockedBlasterIds), forKey: "lp_unlocked_blasters")
+        defaults.set(Array(unlockedCosmetics), forKey: "lp_unlocked_cosmetics")
+        if let data = try? JSONEncoder().encode(customization) { defaults.set(data, forKey: "lp_custom") }
+        defaults.set(Array(claimedSeasonTiers), forKey: "lp_claimed_tiers")
+        defaults.set(pendingLootBoxes.map { $0.rawValue }, forKey: "lp_boxes")
+        if let data = try? JSONEncoder().encode(friends) { defaults.set(data, forKey: "lp_friends") }
+        defaults.set(isDarkMode, forKey: "lp_dark_mode")
+        defaults.set(soundEnabled, forKey: "lp_sound")
+        defaults.set(hapticsEnabled, forKey: "lp_haptics")
+        defaults.set(cameraEnabled, forKey: "lp_camera")
+        defaults.set(gyroAimEnabled, forKey: "lp_gyro")
+        defaults.set(lowPowerMode, forKey: "lp_low_power")
+        syncLocalLeaderboard()
+    }
+
+    func completeAuthAsGuest(name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { playerName = String(trimmed.prefix(18)) }
+        isGuest = true
+        hasCompletedAuthChoice = true
+        save()
+    }
+
+    func selectBlaster(_ id: String) {
+        guard unlockedBlasterIds.contains(id) else {
+            showToast("افتح هذا السلاح من الصناديق أو تذكرة الموسم")
+            return
+        }
+        selectedBlasterId = id
+        ammoInMag = selectedBlaster.magazineSize
+        isReloading = false
+        heat = 0
+        isOverheated = false
+        save()
+    }
+
+    func equipAttachment(_ item: GunsmithItem) {
+        guard GunsmithCatalog.isUnlocked(item, unlockedCosmetics: unlockedCosmetics, level: level) else {
+            showToast("يتطلب المستوى \(item.requiredLevel)")
+            return
+        }
+        customization.set(item.id, for: item.slot)
+        ammoInMag = selectedBlaster.magazineSize
+        save()
+    }
+
+    @discardableResult
+    func addXp(_ amount: Int) -> Bool {
+        var remaining = xp + max(0, amount)
+        var lv = level
+        var leveledUp = false
+        while remaining >= (150 + (lv - 1) * 100) {
+            remaining -= (150 + (lv - 1) * 100)
+            lv += 1
+            leveledUp = true
+        }
+        xp = remaining
+        level = lv
+        save()
+        return leveledUp
+    }
+
+    func claimDailyBox() {
+        guard dailyLoginAvailable else { return }
+        dailyLoginAvailable = false
+        defaults.set(Date().timeIntervalSince1970, forKey: "lp_last_daily")
+        pendingLootBoxes.append(.rare)
+        lBucks += 100
+        save()
+        showToast("حصلت على صندوق يومي نادر + 100 عملة!")
+    }
+
+    func openNextBox(preferredRarity: LootRarity? = nil) {
+        guard let idx = preferredRarity.flatMap({ r in pendingLootBoxes.firstIndex(of: r) }) ?? (pendingLootBoxes.isEmpty ? nil : 0) else { return }
+        let rarity = pendingLootBoxes.remove(at: idx)
+        let locked = LightWarsCatalog.blasters.filter { !unlockedBlasterIds.contains($0.id) && $0.rarity == rarity }
+        let fallbackLocked = LightWarsCatalog.blasters.filter { !unlockedBlasterIds.contains($0.id) }
+        let picked = locked.randomElement() ?? (rarity == .legendary || rarity == .epic ? fallbackLocked.randomElement() : nil)
+
+        var xpBonus = 80
+        var bucks = 60
+        switch rarity {
+        case .common: xpBonus = 80; bucks = 60
+        case .rare: xpBonus = 150; bucks = 120
+        case .epic: xpBonus = 260; bucks = 240
+        case .legendary: xpBonus = 450; bucks = 500
+        }
+
+        var unlockedId: String? = nil
+        var titleAr = "حزمة موارد \(rarity.labelAr)"
+        var subtitleAr = "+\(xpBonus) خبرة • +\(bucks) L-Bucks"
+        if let w = picked {
+            unlockedBlasterIds.insert(w.id)
+            unlockedId = w.id
+            titleAr = "سلاح جديد: \(w.nameAr)!"
+            subtitleAr = "فئة \(w.category.labelAr) • +\(xpBonus) خبرة"
+        }
+        lBucks += bucks
+        _ = addXp(xpBonus)
+        lastLootReward = LootBoxReward(rarity: rarity, titleAr: titleAr, subtitleAr: subtitleAr, xpBonus: xpBonus, lBucksBonus: bucks, unlockedBlasterId: unlockedId)
+        save()
+    }
+
+    func claimSeasonTier(_ tier: SeasonPassTier) {
+        guard level >= tier.requiredLevel, !claimedSeasonTiers.contains(tier.tier) else { return }
+        claimedSeasonTiers.insert(tier.tier)
+        if let box = tier.lootRarity { pendingLootBoxes.append(box) }
+        if tier.xpBonus > 0 { _ = addXp(tier.xpBonus) }
+        if let cid = tier.cosmeticId { unlockedCosmetics.insert(cid) }
+        if let bid = tier.blasterId { unlockedBlasterIds.insert(bid) }
+        flashCharges += tier.flashAdd
+        cooldownCharges += tier.cooldownAdd
+        save()
+        showToast("تم استلام مكافأة المستوى \(tier.tier)!")
+    }
+
+    func addFriend(code: String, name: String) {
+        let clean = code.uppercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard clean.count >= 4, clean != myFriendCode else {
+            showToast("أدخل كود صديق صحيح")
+            return
+        }
+        guard !friends.contains(where: { $0.friendCode == clean }) else {
+            showToast("الصديق مضاف مسبقاً")
+            return
+        }
+        let nm = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        friends.append(FriendItem(displayName: nm.isEmpty ? "لاعب \(clean.prefix(3))" : nm, friendCode: clean, level: max(1, Int.random(in: 1...8)), wins: Int.random(in: 0...15)))
+        save()
+        showToast("تمت إضافة الصديق!")
+    }
+
+    func removeFriend(_ friend: FriendItem) {
+        friends.removeAll { $0.friendCode == friend.friendCode }
+        save()
+    }
+
+    func syncLocalLeaderboard() {
+        leaderboard = [
+            LeaderboardEntry(id: playerId, name: playerName, level: level, xp: xp + (level - 1) * 150, wins: totalWins, eliminations: totalEliminations, isLocal: true)
+        ] + friends.enumerated().map { idx, f in
+            LeaderboardEntry(id: "f_\(idx)_\(f.friendCode)", name: f.displayName, level: f.level, xp: f.level * 140, wins: f.wins, eliminations: f.wins * 4)
+        }
+        leaderboard.sort { $0.xp > $1.xp }
+    }
+
+    func pushKillFeed(_ text: String, color: Color = Color(hex: 0xF5B700)) {
+        killFeed.insert(KillFeedEntry(text: text, color: color), at: 0)
+        if killFeed.count > 4 { killFeed.removeLast() }
+    }
+
+    func showToast(_ msg: String) {
+        toastMessage = msg
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { [weak self] in
+            if self?.toastMessage == msg { self?.toastMessage = nil }
+        }
+    }
+
+    func resetProgress() {
+        let domain = Bundle.main.bundleIdentifier ?? "com.aistudio.lightwarslan.xktpqr"
+        defaults.removePersistentDomain(forName: domain)
+        xp = 0; level = 1; totalWins = 0; totalEliminations = 0; lBucks = 250
+        selectedBlasterId = "viper"
+        unlockedBlasterIds = LightWarsCatalog.starterIds
+        customization = BlasterCustomization()
+        unlockedCosmetics = GunsmithCatalog.defaultUnlockedIds
+        claimedSeasonTiers = []
+        pendingLootBoxes = [.common]
+        dailyLoginAvailable = true
+        friends = []
+        hasCompletedAuthChoice = true
+        save()
+        showToast("تمت إعادة ضبط التقدم بنجاح")
     }
 }
