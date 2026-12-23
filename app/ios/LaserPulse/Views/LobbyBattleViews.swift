@@ -547,6 +547,7 @@ struct LanBattleView: View {
             store.isAds = false
             store.inspectActive = false
             store.ammoInMag = store.selectedBlaster.magazineSize
+            SoundEngine.shared.warmUp()
             if selectedTargetId == nil { selectedTargetId = enemyPlayers.first?.id }
         }
     }
@@ -554,13 +555,19 @@ struct LanBattleView: View {
     private func fireWeapon() {
         guard store.countdownValue == 0, !store.isReloading else { return }
         if store.ammoInMag <= 0 {
+            SoundEngine.shared.playEmptyClick()
             triggerReload()
             return
         }
         store.ammoInMag -= 1
         let w = store.selectedBlaster
         battleCtrl.triggerShot(blaster: w)
-        SoundEngine.shared.playShot(heavy: w.category == .heavy || w.category == .shotgun)
+        SoundEngine.shared.playShot(type: w.soundType)
+        if w.fireMode == .rocket {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) {
+                SoundEngine.shared.playExplosion()
+            }
+        }
         let target = selectedTargetId ?? enemyPlayers.first?.id
         lan.sendShot(damage: w.damage, targetId: target, colorHex: w.bulletArgB)
         if store.ammoInMag == 0 { triggerReload() }
@@ -579,13 +586,17 @@ struct LanBattleView: View {
 
     private func powerUpButton(type: PowerUpType, charges: Int, icon: String) -> some View {
         Button {
-            guard charges > 0 else { return }
-            SoundEngine.shared.playPowerUp()
+            guard charges > 0 else {
+                SoundEngine.shared.playUiDenied()
+                return
+            }
             if type == .flashBang {
+                SoundEngine.shared.playFlashBang()
                 store.flashCharges -= 1
                 lan.sendPowerUp(.flashBang)
                 store.pushKillFeed("أطلقت قنبلة صاعقة!", color: .white)
             } else {
+                SoundEngine.shared.playCooldown()
                 store.cooldownCharges -= 1
                 store.ammoInMag = store.selectedBlaster.magazineSize
                 store.isReloading = false

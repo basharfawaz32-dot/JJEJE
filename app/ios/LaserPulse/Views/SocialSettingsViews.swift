@@ -639,6 +639,14 @@ struct SettingsView: View {
                                     icon: "speaker.wave.2.fill",
                                     isOn: $store.soundEnabled
                                 )
+                                LWSecondaryButton(title: "تجربة صوت الإطلاق الآن", icon: "speaker.wave.3.fill", accent: pal.alphaBlue) {
+                                    if store.soundEnabled {
+                                        SoundEngine.shared.soundEnabled = true
+                                        SoundEngine.shared.playShot(type: store.selectedBlaster.soundType)
+                                    } else {
+                                        store.showToast("فعّل المؤثرات الصوتية أولاً")
+                                    }
+                                }
                                 settingToggleRow(
                                     title: "الاهتزاز",
                                     subtitle: "اهتزاز تفاعلي عند الإطلاق والإصابة",
@@ -668,8 +676,15 @@ struct SettingsView: View {
         }
         .onAppear { nameDraft = store.playerName }
         .onChange(of: store.isDarkMode) { _ in store.save() }
-        .onChange(of: store.soundEnabled) { _ in SoundEngine.shared.soundEnabled = store.soundEnabled; store.save() }
-        .onChange(of: store.hapticsEnabled) { _ in SoundEngine.shared.hapticsEnabled = store.hapticsEnabled; store.save() }
+        .onChange(of: store.soundEnabled) { newVal in
+            SoundEngine.shared.soundEnabled = newVal
+            if newVal { SoundEngine.shared.playUiConfirm() }
+            store.save()
+        }
+        .onChange(of: store.hapticsEnabled) { newVal in
+            SoundEngine.shared.hapticsEnabled = newVal
+            store.save()
+        }
         .onChange(of: store.cameraEnabled) { _ in store.save() }
         .onChange(of: store.gyroAimEnabled) { _ in store.save() }
         .onChange(of: store.lowPowerMode) { _ in store.save() }

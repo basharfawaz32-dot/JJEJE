@@ -1010,6 +1010,7 @@ final class GameStore: ObservableObject {
 
     func selectBlaster(_ id: String) {
         guard unlockedBlasterIds.contains(id) else {
+            SoundEngine.shared.playUiDenied()
             showToast("افتح هذا السلاح من الصناديق أو تذكرة الموسم")
             return
         }
@@ -1018,16 +1019,19 @@ final class GameStore: ObservableObject {
         isReloading = false
         heat = 0
         isOverheated = false
+        SoundEngine.shared.playUiClick()
         save()
     }
 
     func equipAttachment(_ item: GunsmithItem) {
         guard GunsmithCatalog.isUnlocked(item, unlockedCosmetics: unlockedCosmetics, level: level) else {
+            SoundEngine.shared.playUiDenied()
             showToast("يتطلب المستوى \(item.requiredLevel)")
             return
         }
         customization.set(item.id, for: item.slot)
         ammoInMag = selectedBlaster.magazineSize
+        SoundEngine.shared.playUiConfirm()
         save()
     }
 
@@ -1054,6 +1058,7 @@ final class GameStore: ObservableObject {
         pendingLootBoxes.append(.rare)
         lBucks += 100
         save()
+        SoundEngine.shared.playUiConfirm()
         showToast("حصلت على صندوق يومي نادر + 100 عملة!")
     }
 
@@ -1085,6 +1090,7 @@ final class GameStore: ObservableObject {
         lBucks += bucks
         _ = addXp(xpBonus)
         lastLootReward = LootBoxReward(rarity: rarity, titleAr: titleAr, subtitleAr: subtitleAr, xpBonus: xpBonus, lBucksBonus: bucks, unlockedBlasterId: unlockedId)
+        SoundEngine.shared.playCrateOpen()
         save()
     }
 
@@ -1098,6 +1104,7 @@ final class GameStore: ObservableObject {
         flashCharges += tier.flashAdd
         cooldownCharges += tier.cooldownAdd
         save()
+        SoundEngine.shared.playUiConfirm()
         showToast("تم استلام مكافأة المستوى \(tier.tier)!")
     }
 

@@ -545,7 +545,10 @@ struct LWPrimaryButton: View {
         let isBright = (color == pal.tungstenGold || color == LWPalette.tungstenGoldBright || color == LWPalette.broadcastWhite)
         let fg = foreground ?? (!enabled ? pal.studioMuted : (isBright ? LWPalette.hudInk : LWPalette.broadcastWhite))
         let shape = ChamferedRectShape(cut: 10)
-        Button(action: action) {
+        Button {
+            SoundEngine.shared.playUiClick()
+            action()
+        } label: {
             HStack(spacing: 8) {
                 if enabled {
                     Rectangle().fill(fg.opacity(0.55)).frame(width: 4, height: 20)
@@ -595,7 +598,10 @@ struct LWSecondaryButton: View {
     var body: some View {
         let stroke = accent ?? pal.studioBorder
         let shape = ChamferedRectShape(cut: 8)
-        Button(action: action) {
+        Button {
+            SoundEngine.shared.playUiClick()
+            action()
+        } label: {
             HStack(spacing: 7) {
                 if let icon = icon {
                     Image(systemName: icon)

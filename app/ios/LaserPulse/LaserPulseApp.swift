@@ -80,6 +80,7 @@ private struct RootContainerView: View {
 
     private func bindLanCallbacks() {
         lan.onMatchStart = { countdown in
+            SoundEngine.shared.warmUp()
             store.killFeed.removeAll()
             store.flashCharges = 2
             store.cooldownCharges = 2
@@ -87,9 +88,12 @@ private struct RootContainerView: View {
             store.countdownValue = countdown
             store.screen = .lanBattle
             if countdown > 0 {
+                SoundEngine.shared.playCountdown(isGo: false)
                 for step in 1...countdown {
                     DispatchQueue.main.asyncAfter(deadline: .now() + Double(step)) {
-                        store.countdownValue = max(0, countdown - step)
+                        let remaining = max(0, countdown - step)
+                        store.countdownValue = remaining
+                        SoundEngine.shared.playCountdown(isGo: remaining == 0)
                     }
                 }
             }
@@ -101,6 +105,7 @@ private struct RootContainerView: View {
                 let senderId = evt["senderId"] as? String ?? ""
                 let senderName = evt["senderName"] as? String ?? "خصم"
                 if senderId != store.playerId {
+                    SoundEngine.shared.playFlashBang()
                     store.flashedByEnemyAlpha = 0.95
                     store.pushKillFeed("\(senderName) استخدم قنبلة صاعقة!", color: .white)
                     withAnimation(.easeOut(duration: 2.1)) {
@@ -114,6 +119,7 @@ private struct RootContainerView: View {
                 let targetName = evt["targetName"] as? String ?? "هدف"
                 if targetId == store.playerId {
                     SoundEngine.shared.playDamage()
+                    SoundEngine.shared.playPhysicalRoomBeacon()
                     store.damageFlashAlpha = 0.9
                     withAnimation(.easeOut(duration: 0.35)) { store.damageFlashAlpha = 0 }
                 }
@@ -149,6 +155,7 @@ private struct RootContainerView: View {
             let box: LootRarity? = victory ? .rare : (Bool.random() ? .common : nil)
             if let b = box { store.pendingLootBoxes.append(b) }
             store.save()
+            SoundEngine.shared.playMatchEnd(victory: victory)
 
             let sorted = lan.players.sorted { $0.eliminations > $1.eliminations }
             store.lastMatchResult = MatchResultSummary(
