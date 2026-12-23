@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - 7) LoadoutView (23 Blasters + Bundled Artwork + "أسلحتي" Filter)
+// MARK: - 7) LoadoutView (Exact Match to Android LoadoutScreen.kt)
 
 struct LoadoutView: View {
     @ObservedObject var store: GameStore
@@ -17,133 +17,247 @@ struct LoadoutView: View {
     }
 
     var body: some View {
-        ZStack {
-            LWStudioBackdrop(imageName: "img_armory_studio_bg", opacity: 0.30)
+        let equipped = store.selectedBlaster
+        let reloadSec = String(format: "%.1f", Double(equipped.reloadMs) / 1000.0)
 
-            VStack(spacing: 8) {
+        TacticalMenuFrame(currentScreen: .loadout, store: store, backdropImage: "img_armory_studio_bg") { isTablet in
+            VStack(spacing: 0) {
                 LWTopHeader(
-                    title: "ترسانة الأسلحة",
-                    subtitle: "23 سلاحاً رسمياً بصورها الكاملة",
+                    title: "الترسانة (\(store.unlockedBlasterIds.count)/\(LightWarsCatalog.blasters.count))",
                     onBack: { store.screen = .home },
-                    trailingText: "\(store.unlockedBlasterIds.count)/23 مفتوح"
+                    trailingText: "\(store.pendingLootBoxes.count)"
                 )
 
-                // Filters including "أسلحتي"
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        filterChip(title: "الكل", active: !ownedOnly && selectedCategory == nil) {
-                            ownedOnly = false; selectedCategory = nil
-                        }
-                        filterChip(title: "أسلحتي", active: ownedOnly) {
-                            ownedOnly.toggle()
-                        }
-                        ForEach(WeaponCategory.allCases) { cat in
-                            filterChip(title: cat.labelAr, active: selectedCategory == cat) {
-                                selectedCategory = (selectedCategory == cat) ? nil : cat
-                            }
-                        }
-                    }
-                }
-
-                HStack(spacing: 12) {
-                    // Grid
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                            ForEach(filtered) { item in
-                                let unlocked = store.unlockedBlasterIds.contains(item.id)
-                                let selected = store.selectedBlasterId == item.id
-                                Button {
-                                    store.selectBlaster(item.id)
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        ZStack(alignment: .topTrailing) {
-                                            Image(item.imageName)
-                                                .resizable()
-                                                .scaledToFill()
-                                                .frame(height: 70)
-                                                .frame(maxWidth: .infinity)
-                                                .clipped()
-                                                .opacity(unlocked ? 1 : 0.45)
-                                                .clipShape(RoundedRectangle(cornerRadius: 6))
-
-                                            if !unlocked {
-                                                Image(systemName: "lock.fill")
-                                                    .font(.system(size: 11))
-                                                    .foregroundColor(.white)
-                                                    .padding(4)
-                                                    .background(Color.black.opacity(0.65))
-                                                    .clipShape(Circle())
-                                                    .padding(4)
-                                            }
-                                        }
-                                        HStack {
-                                            Text(item.nameAr)
-                                                .font(LWFont.alexandria(11, weight: .bold))
-                                                .foregroundColor(pal.studioInk)
+                HStack(spacing: isTablet ? 18 : 12) {
+                    // Right Column (RTL): Equipped Hero Blaster + Gunsmith Button + Tactical Gadgets
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 8) {
+                            LWCard(accent: pal.studioInk, background: pal.studioWeaponPad, padding: isTablet ? 14 : 10) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack(alignment: .top) {
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text("السلاح المجهّز • \(equipped.category.labelAr)")
+                                                .font(LWFont.cairo(10, weight: .bold))
+                                                .foregroundColor(Color(hex: 0x4A505C))
+                                            Text(equipped.nameAr)
+                                                .font(LWFont.alexandria(isTablet ? 22 : 18, weight: .black))
+                                                .foregroundColor(LWPalette.hudInk)
                                                 .lineLimit(1)
-                                            Spacer()
-                                            Circle().fill(item.rarity.color).frame(width: 8, height: 8)
                                         }
+                                        Spacer()
+                                        BroadcastTagPill(
+                                            text: equipped.rarity.labelAr,
+                                            backgroundColor: equipped.rarity.color,
+                                            contentColor: LWPalette.broadcastWhite
+                                        )
                                     }
-                                    .padding(6)
-                                    .background(ChamferedRectShape(cut: 8).fill(selected ? pal.broadcastRed.opacity(0.16) : pal.studioSurface.opacity(0.95)))
-                                    .overlay(ChamferedRectShape(cut: 8).stroke(selected ? pal.broadcastRed : pal.studioBorder, lineWidth: selected ? 2 : 1))
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
 
-                    // Detail Card
-                    LWCard(accent: store.selectedBlaster.rarity.color, padding: 12) {
-                        let w = store.selectedBlaster
-                        VStack(alignment: .leading, spacing: 8) {
-                            Image(w.imageName)
-                                .resizable()
-                                .scaledToFill()
-                                .frame(height: 110)
-                                .frame(maxWidth: .infinity)
-                                .clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: 8))
-                            Text(w.nameAr)
-                                .font(LWFont.alexandria(17, weight: .heavy))
-                                .foregroundColor(pal.studioInk)
-                            Text(w.featureAr)
-                                .font(LWFont.cairo(11))
-                                .foregroundColor(pal.studioMuted)
-                            LWStatBar(label: "الضرر", valueText: "\(w.damage)", progress: Double(w.damage) / 190.0, color: pal.broadcastRed)
-                            LWStatBar(label: "معدل الإطلاق", valueText: "\(w.rpm) RPM", progress: Double(w.rpm) / 920.0, color: pal.alphaBlue)
-                            LWStatBar(label: "المخزن", valueText: "\(w.magazineSize)", progress: Double(w.magazineSize) / 50.0, color: pal.tungstenGold)
-                            Spacer(minLength: 0)
-                            LWPrimaryButton(title: "تعديل في الورشة", icon: "wrench.and.screwdriver.fill", color: pal.alphaBlue, compact: true) {
+                                    Image(equipped.imageName)
+                                        .resizable()
+                                        .scaledToFit()
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: isTablet ? 130 : 88)
+
+                                    Text("\(equipped.fireMode.labelAr) • \(equipped.featureAr)")
+                                        .font(LWFont.cairo(10, weight: .bold))
+                                        .foregroundColor(Color(hex: 0x4A505C))
+                                        .lineLimit(1)
+
+                                    HStack(spacing: 5) {
+                                        TacticalStatBadge(label: "الضرر", value: "\(equipped.damage)", accent: pal.broadcastRed)
+                                        TacticalStatBadge(label: "المعدل", value: "\(equipped.rpm)", accent: pal.alphaBlue)
+                                        TacticalStatBadge(label: "المخزن", value: "\(equipped.magazineSize)", accent: pal.tungstenGold)
+                                        TacticalStatBadge(label: "التلقيم", value: "\(reloadSec)ث", accent: pal.tacticalGreen)
+                                    }
+                                }
+                            }
+
+                            LWPrimaryButton(
+                                title: "ورشة تعديل السلاح (القطع والطلاء والشعاع)",
+                                icon: "wrench.and.screwdriver.fill",
+                                color: pal.tungstenGold,
+                                compact: true
+                            ) {
                                 store.screen = .gunsmith
                             }
+
+                            HStack {
+                                TacticalSectionHeader(title: "الأجهزة التكتيكية", accent: pal.alphaBlue)
+                                Spacer()
+                            }
+
+                            tacticalEquipCard(type: .flashBang, charges: store.flashCharges, isOn: $store.equipFlashBang)
+                            tacticalEquipCard(type: .cooldown, charges: store.cooldownCharges, isOn: $store.equipCooldownDevice)
+                        }
+                        .padding(.bottom, 8)
+                    }
+                    .frame(width: isTablet ? 350 : 270)
+
+                    // Left Column (RTL): Slanted Filter Chips + 23-Blaster Grid
+                    VStack(spacing: 8) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                filterChip(title: "الكل (\(LightWarsCatalog.blasters.count))", active: !ownedOnly && selectedCategory == nil) {
+                                    ownedOnly = false; selectedCategory = nil
+                                }
+                                filterChip(title: "أسلحتي (\(store.unlockedBlasterIds.count))", active: ownedOnly) {
+                                    ownedOnly.toggle()
+                                }
+                                ForEach(WeaponCategory.allCases) { cat in
+                                    let count = ownedOnly
+                                        ? LightWarsCatalog.blasters.filter { $0.category == cat && store.unlockedBlasterIds.contains($0.id) }.count
+                                        : LightWarsCatalog.blasters.filter { $0.category == cat }.count
+                                    filterChip(title: "\(cat.labelAr) (\(count))", active: selectedCategory == cat) {
+                                        selectedCategory = (selectedCategory == cat) ? nil : cat
+                                    }
+                                }
+                            }
+                        }
+
+                        if filtered.isEmpty {
+                            LWCard(padding: 24) {
+                                Text("لا تملك أسلحة في هذه الفئة بعد — افتح الصناديق أو تقدّم في تذكرة الموسم!")
+                                    .font(LWFont.cairo(13, weight: .bold))
+                                    .foregroundColor(pal.studioMuted)
+                                    .multilineTextAlignment(.center)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+                        } else {
+                            ScrollView {
+                                LazyVGrid(
+                                    columns: [GridItem(.adaptive(minimum: isTablet ? 195 : 162), spacing: 10)],
+                                    spacing: 10
+                                ) {
+                                    ForEach(filtered) { item in
+                                        blasterTierCard(item, isTablet: isTablet)
+                                    }
+                                }
+                                .padding(.bottom, 8)
+                            }
                         }
                     }
-                    .frame(width: 240)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .padding(.horizontal, isTablet ? 22 : 14)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
         }
+        .onChange(of: store.equipFlashBang) { _ in store.save() }
+        .onChange(of: store.equipCooldownDevice) { _ in store.save() }
     }
 
     private func filterChip(title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let shape = SlantedPlateShape(skew: 7)
+        return Button(action: action) {
             Text(title)
-                .font(LWFont.alexandria(11, weight: .bold))
-                .foregroundColor(active ? .white : pal.studioInk)
-                .padding(.horizontal, 12)
-                .frame(minHeight: 40)
-                .background(ChamferedRectShape(cut: 6).fill(active ? pal.broadcastRed : pal.studioSurface))
-                .overlay(ChamferedRectShape(cut: 6).stroke(active ? pal.broadcastRed : pal.studioBorder, lineWidth: 1))
+                .font(LWFont.alexandria(11, weight: .black))
+                .foregroundColor(active ? LWPalette.broadcastWhite : pal.studioInk)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 48)
+                .background(shape.fill(active ? pal.broadcastRed : pal.studioSurface))
+                .overlay(shape.stroke(pal.studioInk, lineWidth: 1.4))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func tacticalEquipCard(type: PowerUpType, charges: Int, isOn: Binding<Bool>) -> some View {
+        LWCard(accent: isOn.wrappedValue ? pal.studioInk : pal.studioBorder, padding: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundColor(isOn.wrappedValue ? LWPalette.broadcastWhite : pal.studioInk)
+                    .frame(width: 34, height: 34)
+                    .background(ChamferedRectShape(cut: 6).fill(isOn.wrappedValue ? pal.broadcastRed : pal.studioPanel))
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(type.labelAr)
+                        .font(LWFont.alexandria(12, weight: .black))
+                        .foregroundColor(pal.studioInk)
+                        .lineLimit(1)
+                    Text("الشحنات: \(charges)")
+                        .font(LWFont.cairo(10, weight: .bold))
+                        .foregroundColor(pal.studioMuted)
+                }
+                Spacer()
+                Toggle("", isOn: isOn)
+                    .labelsHidden()
+                    .tint(pal.broadcastRed)
+            }
+        }
+    }
+
+    private func blasterTierCard(_ blaster: BlasterItem, isTablet: Bool) -> some View {
+        let unlocked = store.unlockedBlasterIds.contains(blaster.id)
+        let selected = store.selectedBlasterId == blaster.id
+        let extraNote = blaster.pelletCount > 1 ? " • \(blaster.pelletCount) شظايا" : ""
+
+        return Button {
+            store.selectBlaster(blaster.id)
+        } label: {
+            LWCard(accent: selected ? pal.broadcastRed : pal.studioInk, padding: 0) {
+                VStack(spacing: 0) {
+                    ZStack {
+                        pal.studioWeaponPad
+                        Image(blaster.imageName)
+                            .resizable()
+                            .scaledToFit()
+                            .padding(6)
+                            .opacity(unlocked ? 1.0 : 0.42)
+
+                        VStack {
+                            HStack {
+                                Spacer()
+                                HStack(spacing: 3) {
+                                    if selected {
+                                        Image(systemName: "checkmark").font(.system(size: 9, weight: .black)).foregroundColor(LWPalette.broadcastWhite)
+                                    } else if !unlocked {
+                                        Image(systemName: "lock.fill").font(.system(size: 9)).foregroundColor(pal.studioInk)
+                                    }
+                                    Text(selected ? "مُجهّز" : (unlocked ? "اختيار" : "صندوق"))
+                                        .font(LWFont.cairo(9, weight: .black))
+                                        .foregroundColor((selected || unlocked) ? LWPalette.broadcastWhite : pal.studioInk)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(SlantedPlateShape(skew: 5).fill(selected ? pal.broadcastRed : (unlocked ? LWPalette.hudInk : pal.studioPanel)))
+                                .padding(6)
+                            }
+                            Spacer()
+                            Rectangle().fill(blaster.rarity.color).frame(height: 3)
+                        }
+                    }
+                    .frame(height: isTablet ? 110 : 88)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(blaster.nameAr)
+                                .font(LWFont.alexandria(14, weight: .black))
+                                .foregroundColor(pal.studioInk)
+                                .lineLimit(1)
+                            Spacer()
+                            Text(blaster.rarity.labelAr)
+                                .font(LWFont.cairo(9, weight: .black))
+                                .foregroundColor(blaster.rarity.color)
+                        }
+                        Text("\(blaster.fireMode.labelAr)\(extraNote) • مخزن \(blaster.magazineSize)")
+                            .font(LWFont.cairo(10))
+                            .foregroundColor(pal.studioMuted)
+                            .lineLimit(1)
+
+                        HStack(spacing: 8) {
+                            LWStatBar(label: "ضرر", valueText: "\(blaster.damage)", progress: Double(blaster.damage) / 188.0, color: pal.broadcastRed)
+                            LWStatBar(label: "معدل", valueText: "\(blaster.rpm)", progress: Double(blaster.rpm) / 900.0, color: pal.alphaBlue)
+                        }
+                    }
+                    .padding(9)
+                }
+            }
         }
         .buttonStyle(.plain)
     }
 }
 
-// MARK: - 8) GunsmithView (9 Attachment Slots + Live 3D Turntable)
+// MARK: - 8) GunsmithView (Exact Match to Android GunsmithScreen.kt + Live 3D Turntable)
 
 struct GunsmithView: View {
     @ObservedObject var store: GameStore
@@ -151,296 +265,582 @@ struct GunsmithView: View {
     @Environment(\.lwPalette) private var pal
 
     var body: some View {
-        ZStack {
-            LWStudioBackdrop(imageName: "img_gunsmith_bg", opacity: 0.34)
+        let base = store.baseBlaster
+        let effective = store.selectedBlaster
+        let finish = store.activeFinish
+        let beam = store.activeBeam
+        let charm = store.activeCharm
+        let tagCard = store.activeTagCard
 
-            VStack(spacing: 8) {
+        TacticalMenuFrame(currentScreen: .gunsmith, store: store, backdropImage: "img_gunsmith_bg") { isTablet in
+            VStack(spacing: 0) {
                 LWTopHeader(
-                    title: "ورشة تعديل السلاح",
-                    subtitle: "\(store.selectedBlaster.nameAr) • 9 خانات تخصيص مباشرة",
-                    onBack: { store.screen = .home }
+                    title: "ورشة التعديل • \(base.nameAr)",
+                    onBack: { store.screen = .home },
+                    trailingText: "\(store.pendingLootBoxes.count)"
                 )
 
-                // Slot selector strip
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(AttachmentSlot.allCases) { slot in
-                            let selected = activeSlot == slot
-                            Button { activeSlot = slot } label: {
-                                Text(slot.shortAr)
-                                    .font(LWFont.alexandria(11, weight: .bold))
-                                    .foregroundColor(selected ? .white : pal.studioInk)
-                                    .padding(.horizontal, 12)
-                                    .frame(minHeight: 40)
-                                    .background(ChamferedRectShape(cut: 6).fill(selected ? pal.alphaBlue : pal.studioSurface))
-                                    .overlay(ChamferedRectShape(cut: 6).stroke(selected ? pal.alphaBlue : pal.studioBorder, lineWidth: 1))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
+                HStack(spacing: isTablet ? 18 : 12) {
+                    // Left/Right Preview + Live 3D Turntable + Beam + Tag Card + Base->New Stats
+                    LWCard(accent: finish?.accent ?? base.rarity.color, padding: isTablet ? 16 : 11) {
+                        ScrollView(showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 9) {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(base.nameAr)
+                                            .font(LWFont.alexandria(isTablet ? 21 : 17, weight: .black))
+                                            .foregroundColor(pal.studioInk)
+                                        Text("\(base.category.labelAr) • \(finish?.nameAr ?? "تشطيب المصنع")")
+                                            .font(LWFont.cairo(10))
+                                            .foregroundColor(pal.studioMuted)
+                                    }
+                                    Spacer()
+                                    if let c = charm, c.id != "charm_none" {
+                                        BroadcastTagPill(text: c.nameAr, backgroundColor: LWPalette.hudInk, contentColor: LWPalette.tungstenGoldBright)
+                                    }
+                                }
 
-                HStack(spacing: 12) {
-                    // Live 3D Preview
-                    LWCard(accent: pal.alphaBlue, padding: 8) {
-                        VStack {
-                            GunsmithPreviewView(blaster: store.selectedBlaster, customization: store.customization, autoSpin: true)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            HStack(spacing: 10) {
-                                LWStatBar(label: "ضرر", valueText: "\(store.selectedBlaster.damage)", progress: Double(store.selectedBlaster.damage) / 190.0, color: pal.broadcastRed)
-                                LWStatBar(label: "سرعة", valueText: "\(store.selectedBlaster.rpm)", progress: Double(store.selectedBlaster.rpm) / 1000.0, color: pal.alphaBlue)
-                                LWStatBar(label: "مخزن", valueText: "\(store.selectedBlaster.magazineSize)", progress: Double(store.selectedBlaster.magazineSize) / 55.0, color: pal.tungstenGold)
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
+                                let stageShape = ChamferedRectShape(cut: 14)
+                                ZStack {
+                                    stageShape.fill(pal.studioWeaponPad)
+                                    GunsmithPreviewView(blaster: effective, customization: store.customization, autoSpin: true)
+                                    stageShape.stroke(finish?.accent ?? pal.studioInk, lineWidth: 2)
+                                    TacticalCornerTicksOverlay(color: finish?.accent ?? pal.broadcastRed, tickLength: 14, strokeWidth: 2.5)
 
-                    // Items list for selected slot
-                    ScrollView {
-                        VStack(spacing: 7) {
-                            ForEach(GunsmithCatalog.items(for: activeSlot)) { item in
-                                let unlocked = GunsmithCatalog.isUnlocked(item, unlockedCosmetics: store.unlockedCosmetics, level: store.level)
-                                let equipped = store.customization.id(for: activeSlot) == item.id
-                                Button {
-                                    store.equipAttachment(item)
-                                } label: {
-                                    HStack(spacing: 8) {
-                                        RoundedRectangle(cornerRadius: 4)
-                                            .fill(item.color)
-                                            .frame(width: 24, height: 24)
-                                            .overlay(RoundedRectangle(cornerRadius: 4).stroke(item.accent, lineWidth: 1.5))
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(item.nameAr)
-                                                .font(LWFont.alexandria(12, weight: .bold))
-                                                .foregroundColor(pal.studioInk)
-                                            Text(item.statSummaryAr)
-                                                .font(LWFont.cairo(10))
-                                                .foregroundColor(pal.studioMuted)
-                                                .lineLimit(1)
+                                    VStack {
+                                        HStack {
+                                            if let b = beam {
+                                                Text("شعاع: \(b.nameAr)")
+                                                    .font(LWFont.cairo(10, weight: .black))
+                                                    .foregroundColor(LWPalette.broadcastWhite)
+                                                    .padding(.horizontal, 8)
+                                                    .padding(.vertical, 2)
+                                                    .background(SlantedPlateShape(skew: 4).fill(LWPalette.hudInk.opacity(0.9)))
+                                                    .padding(7)
+                                            }
+                                            Spacer()
                                         }
                                         Spacer()
-                                        if equipped {
-                                            Image(systemName: "checkmark.circle.fill").foregroundColor(pal.tacticalGreen)
-                                        } else if !unlocked {
-                                            Text("م\(item.requiredLevel)")
-                                                .font(LWFont.chakra(10, weight: .bold))
-                                                .foregroundColor(pal.tungstenGold)
-                                        }
+                                        LinearGradient(
+                                            colors: [.clear, effective.bulletColor, .white, effective.bulletColor, .clear],
+                                            startPoint: .leading,
+                                            endPoint: .trailing
+                                        )
+                                        .frame(height: 6)
                                     }
-                                    .padding(10)
-                                    .frame(minHeight: 50)
-                                    .background(ChamferedRectShape(cut: 7).fill(equipped ? pal.alphaBlue.opacity(0.18) : pal.studioSurface))
-                                    .overlay(ChamferedRectShape(cut: 7).stroke(equipped ? pal.alphaBlue : pal.studioBorder, lineWidth: 1))
                                 }
-                                .buttonStyle(.plain)
+                                .frame(height: isTablet ? 185 : 132)
+                                .clipShape(stageShape)
+
+                                // Tag Card Preview
+                                if let tc = tagCard {
+                                    let cardShape = ChamferedRectShape(cut: 9)
+                                    HStack {
+                                        Image(systemName: "shield.fill")
+                                            .font(.system(size: 16))
+                                            .foregroundColor(tc.accent)
+                                        VStack(alignment: .leading, spacing: 0) {
+                                            Text(store.playerName)
+                                                .font(LWFont.alexandria(12, weight: .black))
+                                                .foregroundColor(LWPalette.broadcastWhite)
+                                            Text("بطاقة: \(tc.nameAr)")
+                                                .font(LWFont.cairo(10))
+                                                .foregroundColor(tc.accent)
+                                        }
+                                        Spacer()
+                                        Text("LV.\(store.level)")
+                                            .font(LWFont.barlow(15, weight: .black))
+                                            .foregroundColor(LWPalette.broadcastWhite)
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 7)
+                                    .background(cardShape.fill(tc.color))
+                                    .overlay(cardShape.stroke(tc.accent, lineWidth: 1.5))
+                                }
+
+                                TacticalSectionHeader(title: "مواصفات المعركة الفعلية", accent: pal.broadcastRed)
+
+                                effectiveStatRow(
+                                    label: "الضرر",
+                                    baseText: "\(base.damage)",
+                                    newText: "\(effective.damage)",
+                                    improved: effective.damage > base.damage,
+                                    progress: Double(effective.damage) / 190.0,
+                                    color: pal.broadcastRed
+                                )
+                                effectiveStatRow(
+                                    label: "المخزن",
+                                    baseText: "\(base.magazineSize)",
+                                    newText: "\(effective.magazineSize)",
+                                    improved: effective.magazineSize > base.magazineSize,
+                                    progress: Double(effective.magazineSize) / 52.0,
+                                    color: pal.alphaBlue
+                                )
+                                effectiveStatRow(
+                                    label: "التلقيم",
+                                    baseText: String(format: "%.2fث", Double(base.reloadMs) / 1000.0),
+                                    newText: String(format: "%.2fث", Double(effective.reloadMs) / 1000.0),
+                                    improved: effective.reloadMs < base.reloadMs,
+                                    progress: max(0.12, 1.0 - Double(effective.reloadMs) / 3200.0),
+                                    color: pal.tacticalGreen
+                                )
+                                effectiveStatRow(
+                                    label: "معدل الإطلاق",
+                                    baseText: "\(base.rpm)",
+                                    newText: "\(effective.rpm)",
+                                    improved: effective.rpm > base.rpm,
+                                    progress: Double(effective.rpm) / 950.0,
+                                    color: pal.tungstenGold
+                                )
+
+                                LWPrimaryButton(title: "استعادة إعدادات المصنع", icon: "arrow.counterclockwise", color: pal.studioInk, foreground: pal.studioSurface, compact: true) {
+                                    store.customization = BlasterCustomization()
+                                    store.ammoInMag = store.selectedBlaster.magazineSize
+                                    store.save()
+                                    store.showToast("تمت استعادة إعدادات المصنع")
+                                }
                             }
                         }
                     }
-                    .frame(width: 280)
+                    .frame(width: isTablet ? 360 : 280)
+
+                    // Slots & Parts Column
+                    VStack(alignment: .leading, spacing: 8) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(AttachmentSlot.allCases) { slot in
+                                    let active = activeSlot == slot
+                                    let shape = SlantedPlateShape(skew: 6)
+                                    Button { activeSlot = slot } label: {
+                                        Text(slot.shortAr)
+                                            .font(LWFont.alexandria(12, weight: .black))
+                                            .foregroundColor(active ? LWPalette.broadcastWhite : pal.studioInk)
+                                            .padding(.horizontal, 14)
+                                            .frame(minHeight: 48)
+                                            .background(shape.fill(active ? pal.broadcastRed : pal.studioSurface))
+                                            .overlay(shape.stroke(active ? pal.studioInk : pal.studioBorder, lineWidth: 1.4))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+
+                        Text(activeSlot.labelAr)
+                            .font(LWFont.alexandria(14, weight: .black))
+                            .foregroundColor(pal.studioInk)
+
+                        ScrollView {
+                            VStack(spacing: 8) {
+                                ForEach(GunsmithCatalog.items(for: activeSlot)) { item in
+                                    let unlocked = GunsmithCatalog.isUnlocked(item, unlockedCosmetics: store.unlockedCosmetics, level: store.level)
+                                    let equipped = store.customization.id(for: activeSlot) == item.id
+                                    partCard(item: item, unlocked: unlocked, equipped: equipped)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .padding(.horizontal, isTablet ? 22 : 14)
+                .padding(.vertical, 8)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
         }
+    }
+
+    private func effectiveStatRow(label: String, baseText: String, newText: String, improved: Bool, progress: Double, color: Color) -> some View {
+        LWStatBar(
+            label: label,
+            valueText: improved ? "\(baseText) → \(newText)" : newText,
+            progress: progress,
+            color: improved ? pal.tacticalGreen : color
+        )
+    }
+
+    private func partCard(item: GunsmithItem, unlocked: Bool, equipped: Bool) -> some View {
+        let shape = ChamferedRectShape(cut: 10)
+        return Button {
+            store.equipAttachment(item)
+        } label: {
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle()
+                        .fill((activeSlot == .finish || activeSlot == .beam || activeSlot == .tagCard) ? item.color : item.rarity.color.opacity(0.22))
+                        .frame(width: 32, height: 32)
+                    Circle()
+                        .stroke(equipped ? LWPalette.tungstenGoldBright : item.accent, lineWidth: 2)
+                        .frame(width: 32, height: 32)
+                    if !unlocked {
+                        Image(systemName: "lock.fill").font(.system(size: 13)).foregroundColor(pal.studioMuted)
+                    } else if equipped {
+                        Image(systemName: "checkmark").font(.system(size: 14, weight: .black)).foregroundColor(activeSlot == .beam ? LWPalette.hudInk : LWPalette.tungstenGoldBright)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(item.nameAr)
+                            .font(LWFont.alexandria(13, weight: .black))
+                            .foregroundColor(equipped ? LWPalette.broadcastWhite : pal.studioInk)
+                        Text(item.rarity.labelAr)
+                            .font(LWFont.cairo(10, weight: .bold))
+                            .foregroundColor(item.rarity.color)
+                    }
+                    Text(item.statSummaryAr)
+                        .font(LWFont.cairo(10))
+                        .foregroundColor(equipped ? LWPalette.broadcastWhite.opacity(0.78) : pal.studioMuted)
+                        .lineLimit(1)
+                }
+                Spacer()
+                Text(equipped ? "مركّب" : (!unlocked ? "مستوى \(item.requiredLevel)" : "تركيب"))
+                    .font(LWFont.cairo(10, weight: .black))
+                    .foregroundColor(equipped ? LWPalette.hudInk : (!unlocked ? pal.studioInk : LWPalette.broadcastWhite))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(SlantedPlateShape(skew: 4).fill(equipped ? LWPalette.tungstenGoldBright : (!unlocked ? pal.studioBorder : pal.tacticalGreen)))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(minHeight: 54)
+            .background(shape.fill(equipped ? LWPalette.hudInk : (unlocked ? pal.studioSurface : pal.studioPanel.opacity(0.75))))
+            .overlay(shape.stroke(equipped ? LWPalette.tungstenGoldBright : (unlocked ? item.rarity.color.opacity(0.75) : pal.studioBorder), lineWidth: equipped ? 2 : 1.2))
+        }
+        .buttonStyle(.plain)
     }
 }
 
-// MARK: - 9) SeasonPassView (12 Free Tiers)
+// MARK: - 9) SeasonPassView (Exact Match to Android SeasonPassScreen.kt)
 
 struct SeasonPassView: View {
     @ObservedObject var store: GameStore
     @Environment(\.lwPalette) private var pal
 
     var body: some View {
-        ZStack {
-            LWStudioBackdrop(imageName: "img_season_pass_bg", opacity: 0.36)
+        let claimable = store.claimableSeasonCount
+        let maxTier = SeasonPassCatalog.tiers.count
 
-            VStack(spacing: 10) {
+        TacticalMenuFrame(currentScreen: .seasonPass, store: store, backdropImage: "img_season_pass_bg") { isTablet in
+            VStack(spacing: 0) {
                 LWTopHeader(
                     title: SeasonPassCatalog.titleAr,
-                    subtitle: SeasonPassCatalog.subtitleAr,
                     onBack: { store.screen = .home },
-                    trailingText: "المستوى \(store.level)"
+                    trailingText: "\(store.pendingLootBoxes.count)"
                 )
 
-                LWStatBar(
-                    label: "تقدمك في الموسم",
-                    valueText: "\(store.claimedSeasonTiers.count) / 12 مستلم",
-                    progress: Double(store.claimedSeasonTiers.count) / 12.0,
-                    color: pal.tungstenGold
-                )
+                VStack(spacing: isTablet ? 14 : 10) {
+                    // Season Header Card
+                    LWCard(accent: pal.tungstenGold, padding: isTablet ? 16 : 11) {
+                        HStack(spacing: 14) {
+                            VStack(spacing: 0) {
+                                Text("مستوى")
+                                    .font(LWFont.cairo(9, weight: .bold))
+                                    .foregroundColor(LWPalette.broadcastWhite.opacity(0.85))
+                                Text("\(store.level)")
+                                    .font(LWFont.barlow(isTablet ? 26 : 21, weight: .black))
+                                    .foregroundColor(LWPalette.broadcastWhite)
+                            }
+                            .frame(width: isTablet ? 60 : 50, height: isTablet ? 60 : 50)
+                            .background(ChamferedRectShape(cut: 11).fill(pal.broadcastRed))
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(SeasonPassCatalog.tiers) { tier in
-                            let reached = store.level >= tier.requiredLevel
-                            let claimed = store.claimedSeasonTiers.contains(tier.tier)
-                            LWCard(accent: reached ? tier.rarity.color : pal.studioBorder, padding: 12) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    HStack {
-                                        Text("المستوى \(tier.tier)")
-                                            .font(LWFont.chakra(12, weight: .bold))
-                                            .foregroundColor(tier.rarity.color)
-                                        Spacer()
-                                        Text(tier.rarity.labelAr)
-                                            .font(LWFont.cairo(9, weight: .bold))
-                                            .foregroundColor(.white)
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 2)
-                                            .background(tier.rarity.color)
-                                            .clipShape(Capsule())
-                                    }
-                                    Text(tier.titleAr)
-                                        .font(LWFont.alexandria(13, weight: .heavy))
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack {
+                                    Text(SeasonPassCatalog.subtitleAr)
+                                        .font(LWFont.alexandria(isTablet ? 14 : 12, weight: .black))
                                         .foregroundColor(pal.studioInk)
-                                        .lineLimit(2)
-                                    Text(tier.subtitleAr)
-                                        .font(LWFont.cairo(10))
-                                        .foregroundColor(pal.studioMuted)
-                                        .lineLimit(2)
-                                    Spacer(minLength: 0)
-                                    if claimed {
-                                        Label("تم الاستلام", systemImage: "checkmark.seal.fill")
-                                            .font(LWFont.cairo(11, weight: .bold))
-                                            .foregroundColor(pal.tacticalGreen)
-                                    } else if reached {
-                                        LWPrimaryButton(title: "استلام", icon: "gift.fill", color: tier.rarity.color, compact: true) {
-                                            store.claimSeasonTier(tier)
-                                        }
-                                    } else {
-                                        Text("يتطلب المستوى \(tier.requiredLevel)")
-                                            .font(LWFont.cairo(10, weight: .bold))
-                                            .foregroundColor(pal.studioMuted)
+                                    Spacer()
+                                    BroadcastTagPill(
+                                        text: "خبرة \(store.xp)/\(store.xpForNextLevel)",
+                                        backgroundColor: LWPalette.hudInk,
+                                        contentColor: LWPalette.tungstenGoldBright
+                                    )
+                                }
+                                GeometryReader { g in
+                                    ZStack(alignment: .leading) {
+                                        Rectangle().fill(pal.studioPanel)
+                                        Rectangle().fill(pal.broadcastRed).frame(width: max(4, g.size.width * store.xpProgress))
                                     }
                                 }
-                                .frame(width: 175, height: 180)
+                                .frame(height: 7)
+
+                                GeometryReader { g in
+                                    ZStack(alignment: .leading) {
+                                        Rectangle().fill(pal.studioPanel)
+                                        Rectangle().fill(pal.tacticalGreen).frame(width: max(4, g.size.width * Double(store.claimedSeasonTiers.count) / Double(maxTier)))
+                                    }
+                                }
+                                .frame(height: 5)
+                            }
+
+                            VStack(spacing: 1) {
+                                Text("\(store.claimedSeasonTiers.count)/\(maxTier)")
+                                    .font(LWFont.barlow(isTablet ? 24 : 19, weight: .black))
+                                    .foregroundColor(pal.studioInk)
+                                Text(claimable > 0 ? "\(claimable) جاهزة" : "مكافآت مستلمة")
+                                    .font(LWFont.cairo(10, weight: .black))
+                                    .foregroundColor(claimable > 0 ? pal.broadcastRed : pal.studioMuted)
                             }
                         }
                     }
-                    .padding(.vertical, 4)
+
+                    // Horizontal 12-Tier Track
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: isTablet ? 14 : 10) {
+                            ForEach(SeasonPassCatalog.tiers) { tier in
+                                seasonTierCard(tier, isTablet: isTablet)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .frame(maxHeight: .infinity)
+                }
+                .padding(.horizontal, isTablet ? 22 : 14)
+                .padding(.vertical, 10)
+            }
+        }
+    }
+
+    private func seasonTierCard(_ tier: SeasonPassTier, isTablet: Bool) -> some View {
+        let claimed = store.claimedSeasonTiers.contains(tier.tier)
+        let unlocked = store.level >= tier.requiredLevel
+        let activeHighlight = unlocked && !claimed
+        let badgeAccent = claimed ? pal.tacticalGreen : (unlocked ? LWPalette.tungstenGoldBright : tier.rarity.color)
+
+        let iconName: String = {
+            if claimed { return "checkmark.circle.fill" }
+            switch tier.rewardType {
+            case .lootBox: return "gift.fill"
+            case .xpBoost: return "bolt.fill"
+            case .gadgetCharge: return "sparkles"
+            case .blasterUnlock: return "shippingbox.fill"
+            case .cosmeticItem: return "crown.fill"
+            }
+        }()
+
+        return LWCard(
+            accent: activeHighlight ? LWPalette.tungstenGoldBright : pal.studioBorder,
+            background: activeHighlight ? LWPalette.hudInk : pal.studioSurface,
+            padding: isTablet ? 14 : 11
+        ) {
+            VStack(spacing: 10) {
+                HStack {
+                    Text("#\(tier.tier)")
+                        .font(LWFont.barlow(14, weight: .black))
+                        .foregroundColor(LWPalette.hudInk)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 2)
+                        .background(SlantedPlateShape(skew: 5).fill(badgeAccent))
+                    Spacer()
+                    Text(tier.rarity.labelAr)
+                        .font(LWFont.cairo(10, weight: .black))
+                        .foregroundColor(tier.rarity.color)
+                }
+
+                Spacer(minLength: 0)
+
+                Image(systemName: iconName)
+                    .font(.system(size: isTablet ? 32 : 26, weight: .bold))
+                    .foregroundColor(claimed ? pal.tacticalGreen : tier.rarity.color)
+                    .frame(width: isTablet ? 68 : 54, height: isTablet ? 68 : 54)
+                    .background(ChamferedRectShape(cut: 11).fill(tier.rarity.color.opacity(0.18)))
+                    .overlay(ChamferedRectShape(cut: 11).stroke(tier.rarity.color, lineWidth: 1.5))
+
+                Text(tier.titleAr)
+                    .font(LWFont.alexandria(isTablet ? 14 : 13, weight: .black))
+                    .foregroundColor(activeHighlight ? LWPalette.broadcastWhite : pal.studioInk)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+
+                Text(tier.subtitleAr)
+                    .font(LWFont.cairo(10))
+                    .foregroundColor(activeHighlight ? LWPalette.broadcastWhite.opacity(0.78) : pal.studioMuted)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+
+                Spacer(minLength: 0)
+
+                if claimed {
+                    Text("تم الاستلام ✓")
+                        .font(LWFont.cairo(12, weight: .black))
+                        .foregroundColor(pal.tacticalGreen)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(SlantedPlateShape(skew: 6).fill(pal.tacticalGreen.opacity(0.18)))
+                        .overlay(SlantedPlateShape(skew: 6).stroke(pal.tacticalGreen, lineWidth: 1))
+                } else if unlocked {
+                    LWPrimaryButton(title: "استلام المكافأة", icon: "gift.fill", color: LWPalette.tungstenGoldBright, foreground: LWPalette.hudInk, compact: true) {
+                        store.claimSeasonTier(tier)
+                    }
+                } else {
+                    HStack(spacing: 5) {
+                        Image(systemName: "lock.fill").font(.system(size: 12)).foregroundColor(pal.studioMuted)
+                        Text("يتطلب مستوى \(tier.requiredLevel)")
+                            .font(LWFont.cairo(11, weight: .bold))
+                            .foregroundColor(pal.studioMuted)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(SlantedPlateShape(skew: 6).fill(pal.studioPanel))
+                    .overlay(SlantedPlateShape(skew: 6).stroke(pal.studioBorder, lineWidth: 1))
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
+            .frame(width: isTablet ? 200 : 176)
         }
     }
 }
 
-// MARK: - 10) CratesView (Daily Box + Vault Crates)
+// MARK: - 10) CratesView (Exact Match to Android CratesScreen.kt)
 
 struct CratesView: View {
     @ObservedObject var store: GameStore
     @Environment(\.lwPalette) private var pal
 
     var body: some View {
-        ZStack {
-            LWStudioBackdrop(imageName: "img_broadcast_vault_bg", opacity: 0.38)
-
-            VStack(spacing: 10) {
+        TacticalMenuFrame(currentScreen: .lootBoxes, store: store, backdropImage: "img_broadcast_vault_bg") { isTablet in
+            VStack(spacing: 0) {
                 LWTopHeader(
-                    title: "خزنة الصناديق",
-                    subtitle: "افتح الصناديق لترقية ترسانة الأسلحة والعملات",
+                    title: "صناديق الإمدادات",
                     onBack: { store.screen = .home },
-                    trailingText: "\(store.lBucks) L-Bucks"
+                    trailingText: "\(store.pendingLootBoxes.count)"
                 )
 
-                HStack(spacing: 14) {
-                    // Main crate opening hero
-                    LWCard(accent: pal.tungstenGold, padding: 14) {
-                        VStack(spacing: 10) {
+                HStack(spacing: isTablet ? 26 : 16) {
+                    // Crate Showcase + Drop Rates
+                    VStack(spacing: 12) {
+                        let crateShape = ChamferedRectShape(cut: 20)
+                        ZStack {
+                            crateShape.fill(pal.studioWeaponPad)
                             Image("img_loot_crate")
                                 .resizable()
                                 .scaledToFill()
-                                .frame(height: 120)
-                                .frame(maxWidth: .infinity)
-                                .clipped()
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                            crateShape.stroke(pal.studioInk, lineWidth: 2)
+                            TacticalCornerTicksOverlay(color: pal.tungstenGold, tickLength: 14, strokeWidth: 2.5)
+                        }
+                        .frame(width: isTablet ? 220 : 152, height: isTablet ? 220 : 152)
+                        .clipShape(crateShape)
+                        .shadow(color: LWPalette.hudInk.opacity(0.24), radius: 0, x: 5, y: 5)
 
-                            Text("لديك \(store.pendingLootBoxes.count) صندوق جاهز للفتح")
-                                .font(LWFont.alexandria(14, weight: .heavy))
-                                .foregroundColor(pal.studioInk)
+                        Text("نسب الحصول على الندرة")
+                            .font(LWFont.cairo(11, weight: .black))
+                            .foregroundColor(pal.studioInk)
 
-                            LWPrimaryButton(
-                                title: store.pendingLootBoxes.isEmpty ? "لا توجد صناديق" : "افتح صندوقاً الآن",
-                                icon: "shippingbox.fill",
-                                color: store.pendingLootBoxes.isEmpty ? pal.studioMuted : pal.tungstenGold,
-                                foreground: .black,
-                                compact: true
-                            ) {
-                                store.openNextBox()
-                            }
-
-                            if store.dailyLoginAvailable {
-                                LWSecondaryButton(title: "استلام الصندوق اليومي (+100 L-Bucks)", icon: "gift.fill", accent: pal.tacticalGreen) {
-                                    store.claimDailyBox()
+                        HStack(spacing: 7) {
+                            ForEach(LootRarity.allCases) { r in
+                                VStack(spacing: 1) {
+                                    Text(r.labelAr)
+                                        .font(LWFont.cairo(10, weight: .black))
+                                        .foregroundColor(r.color)
+                                    Text("\(r.weight)%")
+                                        .font(LWFont.barlow(14, weight: .black))
+                                        .foregroundColor(pal.studioInk)
                                 }
-                                .frame(maxWidth: .infinity)
+                                .padding(.horizontal, isTablet ? 11 : 8)
+                                .padding(.vertical, 5)
+                                .background(SlantedPlateShape(skew: 5).fill(pal.studioSurface))
+                                .overlay(SlantedPlateShape(skew: 5).stroke(r.color, lineWidth: 1.4))
                             }
                         }
                     }
-                    .frame(maxWidth: 320)
+                    .frame(width: isTablet ? 330 : 250)
 
-                    // Queue & Reward Card
-                    VStack(spacing: 10) {
+                    // Right Side: Reward Reveal Card OR Pending Boxes Queue
+                    VStack(spacing: 12) {
                         if let reward = store.lastLootReward {
-                            LWCard(accent: reward.rarity.color, padding: 14) {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text("آخر مكافأة (\(reward.rarity.labelAr))")
-                                        .font(LWFont.cairo(11, weight: .bold))
-                                        .foregroundColor(reward.rarity.color)
+                            let unlockedWeapon = reward.unlockedBlasterId.map { LightWarsCatalog.blaster(id: $0) }
+                            LWCard(accent: pal.studioInk, padding: isTablet ? 22 : 16) {
+                                VStack(spacing: 10) {
+                                    BroadcastTagPill(
+                                        text: "صندوق \(reward.rarity.labelAr)",
+                                        backgroundColor: reward.rarity.color,
+                                        contentColor: LWPalette.broadcastWhite
+                                    )
+
+                                    if let w = unlockedWeapon {
+                                        let wShape = ChamferedRectShape(cut: 11)
+                                        Image(w.imageName)
+                                            .resizable()
+                                            .scaledToFit()
+                                            .padding(10)
+                                            .frame(maxWidth: .infinity)
+                                            .frame(height: isTablet ? 140 : 102)
+                                            .background(wShape.fill(pal.studioWeaponPad))
+                                            .overlay(wShape.stroke(pal.studioInk, lineWidth: 1.5))
+                                    } else {
+                                        Image(systemName: "star.fill")
+                                            .font(.system(size: 42))
+                                            .foregroundColor(reward.rarity.color)
+                                    }
+
                                     Text(reward.titleAr)
-                                        .font(LWFont.alexandria(17, weight: .heavy))
+                                        .font(LWFont.alexandria(isTablet ? 22 : 18, weight: .black))
                                         .foregroundColor(pal.studioInk)
+                                        .multilineTextAlignment(.center)
+
                                     Text(reward.subtitleAr)
                                         .font(LWFont.cairo(12))
                                         .foregroundColor(pal.studioMuted)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
+                                        .multilineTextAlignment(.center)
 
-                        LWCard(padding: 12) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("الصناديق المتاحة")
-                                    .font(LWFont.alexandria(13, weight: .heavy))
-                                    .foregroundColor(pal.studioInk)
-                                if store.pendingLootBoxes.isEmpty {
-                                    Text("العب مباريات Wi-Fi أو تقدّم في تذكرة الموسم للحصول على صناديق جديدة.")
-                                        .font(LWFont.cairo(11))
-                                        .foregroundColor(pal.studioMuted)
-                                } else {
-                                    ScrollView(.horizontal, showsIndicators: false) {
-                                        HStack(spacing: 8) {
-                                            ForEach(Array(store.pendingLootBoxes.enumerated()), id: \.offset) { _, r in
-                                                Button { store.openNextBox(preferredRarity: r) } label: {
-                                                    VStack(spacing: 4) {
-                                                        Image(systemName: "shippingbox.fill")
-                                                            .font(.system(size: 22))
-                                                            .foregroundColor(r.color)
-                                                        Text(r.labelAr)
-                                                            .font(LWFont.cairo(10, weight: .bold))
-                                                            .foregroundColor(pal.studioInk)
-                                                    }
-                                                    .frame(width: 72, height: 68)
-                                                    .background(pal.studioPanel)
-                                                    .clipShape(ChamferedRectShape(cut: 7))
-                                                    .overlay(ChamferedRectShape(cut: 7).stroke(r.color, lineWidth: 1.5))
-                                                }
-                                                .buttonStyle(.plain)
+                                    LWPrimaryButton(title: "حسناً", icon: "checkmark", color: reward.rarity.color, compact: true) {
+                                        store.lastLootReward = nil
+                                    }
+                                }
+                            }
+                        } else {
+                            LWPrimaryButton(
+                                title: store.dailyLoginAvailable ? "استلام صندوق الدخول اليومي" : "تم استلام صندوق اليوم",
+                                icon: "gift.fill",
+                                color: pal.tacticalGreen,
+                                enabled: store.dailyLoginAvailable
+                            ) {
+                                store.claimDailyBox()
+                            }
+
+                            if store.pendingLootBoxes.isEmpty {
+                                LWCard(padding: 20) {
+                                    VStack(spacing: 8) {
+                                        Image(systemName: "shippingbox.fill")
+                                            .font(.system(size: 32))
+                                            .foregroundColor(pal.studioMuted)
+                                        Text("لا توجد صناديق في الانتظار")
+                                            .font(LWFont.alexandria(15, weight: .black))
+                                            .foregroundColor(pal.studioInk)
+                                        Text("ارفع مستواك باللعب أو عد غداً لاستلام صندوق الدخول اليومي وفتح أسلحة جديدة.")
+                                            .font(LWFont.cairo(12))
+                                            .foregroundColor(pal.studioMuted)
+                                            .multilineTextAlignment(.center)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                }
+                            } else {
+                                HStack {
+                                    TacticalSectionHeader(
+                                        title: "الصناديق المتاحة للفتح (\(store.pendingLootBoxes.count))",
+                                        accent: pal.tungstenGold
+                                    )
+                                    Spacer()
+                                }
+                                ScrollView {
+                                    VStack(spacing: 8) {
+                                        ForEach(Array(store.pendingLootBoxes.enumerated()), id: \.offset) { _, rarity in
+                                            LWPrimaryButton(
+                                                title: "فتح صندوق \(rarity.labelAr)",
+                                                icon: "shippingbox.fill",
+                                                color: rarity.color,
+                                                compact: true
+                                            ) {
+                                                store.openNextBox(preferredRarity: rarity)
                                             }
                                         }
                                     }
                                 }
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            Spacer(minLength: 0)
                         }
-                        Spacer(minLength: 0)
                     }
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
+                .padding(.horizontal, isTablet ? 24 : 16)
+                .padding(.vertical, 12)
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
         }
     }
 }

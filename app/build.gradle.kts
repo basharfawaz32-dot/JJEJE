@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.lightwarslan.xktpqr"
     minSdk = 24
     targetSdk = 37
-    versionCode = 8
-    versionName = "4.0.0"
+    versionCode = 9
+    versionName = "4.0.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

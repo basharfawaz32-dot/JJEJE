@@ -1,6 +1,15 @@
 import SwiftUI
 import UIKit
 
+// MARK: - App Identity Constants
+
+enum LWBrand {
+    static let appNameAr = "نبض الليزر"
+    static let developerAr = "بشار فواز الهذلي"
+    static let versionName = "4.0.1"
+    static let buildCode = 9
+}
+
 // MARK: - Dual Theme Palette (Exact Match to Android Color.kt)
 
 struct LWPalette {
@@ -68,7 +77,7 @@ struct LWPalette {
 }
 
 private struct LWPaletteKey: EnvironmentKey {
-    static let defaultValue: LWPalette = .light
+    static let defaultValue: LWPalette = .dark
 }
 
 extension EnvironmentValues {
@@ -147,39 +156,52 @@ enum LWFont {
     }
 }
 
-// MARK: - Tactical Shapes
+// MARK: - Tactical Shapes (Matching Android TacticalShapes.kt)
 
 struct ChamferedRectShape: Shape {
     var cut: CGFloat = 12
-    var topLeading: Bool = true
+    var topLeading: Bool = false
     var topTrailing: Bool = true
     var bottomLeading: Bool = true
-    var bottomTrailing: Bool = true
+    var bottomTrailing: Bool = false
+
+    init(
+        cut: CGFloat = 12,
+        topLeading: Bool = false,
+        topTrailing: Bool = true,
+        bottomLeading: Bool = true,
+        bottomTrailing: Bool = false
+    ) {
+        self.cut = cut
+        self.topLeading = topLeading
+        self.topTrailing = topTrailing
+        self.bottomLeading = bottomLeading
+        self.bottomTrailing = bottomTrailing
+    }
 
     func path(in rect: CGRect) -> Path {
-        let c = min(cut, min(rect.width, rect.height) * 0.35)
+        let maxCut = min(rect.width, rect.height) * 0.42
+        let tl = topLeading ? min(cut, maxCut) : 0
+        let tr = topTrailing ? min(cut, maxCut) : 0
+        let br = bottomTrailing ? min(cut, maxCut) : 0
+        let bl = bottomLeading ? min(cut, maxCut) : 0
+
         var p = Path()
-        p.move(to: CGPoint(x: topLeading ? c : 0, y: 0))
-        p.addLine(to: CGPoint(x: rect.width - (topTrailing ? c : 0), y: 0))
-        if topTrailing {
-            p.addLine(to: CGPoint(x: rect.width, y: c))
-        }
-        p.addLine(to: CGPoint(x: rect.width, y: rect.height - (bottomTrailing ? c : 0)))
-        if bottomTrailing {
-            p.addLine(to: CGPoint(x: rect.width - c, y: rect.height))
-        }
-        p.addLine(to: CGPoint(x: bottomLeading ? c : 0, y: rect.height))
-        if bottomLeading {
-            p.addLine(to: CGPoint(x: 0, y: rect.height - c))
-        }
-        p.addLine(to: CGPoint(x: 0, y: topLeading ? c : 0))
+        p.move(to: CGPoint(x: tl, y: 0))
+        p.addLine(to: CGPoint(x: rect.width - tr, y: 0))
+        p.addLine(to: CGPoint(x: rect.width, y: tr))
+        p.addLine(to: CGPoint(x: rect.width, y: rect.height - br))
+        p.addLine(to: CGPoint(x: rect.width - br, y: rect.height))
+        p.addLine(to: CGPoint(x: bl, y: rect.height))
+        p.addLine(to: CGPoint(x: 0, y: rect.height - bl))
+        p.addLine(to: CGPoint(x: 0, y: tl))
         p.closeSubpath()
         return p
     }
 }
 
 struct SlantedPlateShape: Shape {
-    var skew: CGFloat = 10
+    var skew: CGFloat = 8
 
     func path(in rect: CGRect) -> Path {
         let s = min(skew, rect.width * 0.25)
@@ -193,41 +215,149 @@ struct SlantedPlateShape: Shape {
     }
 }
 
-// MARK: - Studio Backdrop with Real Bundled Artwork
+// MARK: - Tactical Overlays (Corner Ticks & Diagonal Hatch)
+
+struct TacticalCornerTicksOverlay: View {
+    let color: Color
+    var tickLength: CGFloat = 12
+    var strokeWidth: CGFloat = 2.5
+    var alpha: Double = 0.9
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let len = tickLength
+            Path { p in
+                // Top-left
+                p.move(to: CGPoint(x: 0, y: len)); p.addLine(to: .zero); p.addLine(to: CGPoint(x: len, y: 0))
+                // Top-right
+                p.move(to: CGPoint(x: w - len, y: 0)); p.addLine(to: CGPoint(x: w, y: 0)); p.addLine(to: CGPoint(x: w, y: len))
+                // Bottom-left
+                p.move(to: CGPoint(x: 0, y: h - len)); p.addLine(to: CGPoint(x: 0, y: h)); p.addLine(to: CGPoint(x: len, y: h))
+                // Bottom-right
+                p.move(to: CGPoint(x: w - len, y: h)); p.addLine(to: CGPoint(x: w, y: h)); p.addLine(to: CGPoint(x: w, y: h - len))
+            }
+            .stroke(color.opacity(alpha), style: StrokeStyle(lineWidth: strokeWidth, lineCap: .square))
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+struct TacticalDiagonalHatchOverlay: View {
+    let color: Color
+    var alpha: Double = 0.03
+    var step: CGFloat = 16
+
+    var body: some View {
+        Canvas { ctx, sz in
+            var x = -sz.height
+            while x < sz.width + sz.height {
+                var p = Path()
+                p.move(to: CGPoint(x: x, y: sz.height))
+                p.addLine(to: CGPoint(x: x + sz.height, y: 0))
+                ctx.stroke(p, with: .color(color.opacity(alpha)), lineWidth: 1)
+                x += step
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Studio Backdrop with Dark/Light Image Swap (Matching Android TacticalChrome.kt)
 
 struct LWStudioBackdrop: View {
     let imageName: String
     let opacity: Double
     @Environment(\.lwPalette) private var pal
 
-    init(imageName: String = "img_studio_lobby_bg", opacity: Double = 0.28) {
+    init(imageName: String = "img_armory_studio_bg", opacity: Double = 0.72) {
         self.imageName = imageName
         self.opacity = opacity
+    }
+
+    private var resolvedImageName: String {
+        if pal.isDark && (
+            imageName == "img_armory_studio_bg" ||
+            imageName == "img_studio_lobby_bg" ||
+            imageName == "img_gunsmith_bg" ||
+            imageName == "img_season_pass_bg"
+        ) {
+            return "img_arena_bg"
+        }
+        return imageName
     }
 
     var body: some View {
         ZStack {
             pal.studioBg.ignoresSafeArea()
-            Image(imageName)
+            Image(resolvedImageName)
                 .resizable()
                 .scaledToFill()
                 .ignoresSafeArea()
-                .opacity(pal.isDark ? opacity : opacity * 0.65)
+                .opacity(pal.isDark ? 0.36 : 0.62)
             LinearGradient(
                 colors: [
-                    pal.studioBg.opacity(pal.isDark ? 0.72 : 0.78),
-                    pal.studioBg.opacity(pal.isDark ? 0.48 : 0.55),
-                    pal.studioBg.opacity(pal.isDark ? 0.88 : 0.86)
+                    pal.studioBg.opacity(pal.isDark ? 0.86 : opacity * 0.78),
+                    pal.studioBg.opacity(pal.isDark ? 0.72 : opacity * 0.58),
+                    pal.studioBg.opacity(pal.isDark ? 0.92 : opacity * 0.88)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
             )
             .ignoresSafeArea()
+            // Top broadcast accent line matching Android
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    Rectangle().fill(pal.broadcastRed).frame(width: 140, height: 3)
+                    Rectangle().fill(pal.isDark ? pal.studioBorder : pal.studioInk).frame(height: 2)
+                }
+                Spacer()
+            }
+            .ignoresSafeArea(edges: .horizontal)
         }
     }
 }
 
-// MARK: - Official 4-Color Google G Logo
+// MARK: - Brand & Badge Components
+
+struct BroadcastTagPill: View {
+    let text: String
+    var backgroundColor: Color = LWPalette.hudInk
+    var contentColor: Color = LWPalette.broadcastWhite
+
+    var body: some View {
+        Text(text)
+            .font(LWFont.alexandria(10, weight: .black))
+            .foregroundColor(contentColor)
+            .lineLimit(1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(SlantedPlateShape(skew: 6).fill(backgroundColor))
+    }
+}
+
+struct DeveloperCreditBadge: View {
+    var compact: Bool = false
+    @Environment(\.lwPalette) private var pal
+
+    var body: some View {
+        let shape = ChamferedRectShape(cut: 6)
+        HStack(spacing: 6) {
+            Image(systemName: "checkmark.seal.fill")
+                .font(.system(size: 12))
+                .foregroundColor(compact ? pal.broadcastRed : LWPalette.tungstenGoldBright)
+            Text("تطوير: \(LWBrand.developerAr)")
+                .font(LWFont.cairo(compact ? 10 : 11, weight: .black))
+                .foregroundColor(compact ? pal.studioInk : LWPalette.broadcastWhite)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(shape.fill(compact ? pal.studioPanel : LWPalette.hudInk))
+        .overlay(shape.stroke((compact ? pal.broadcastRed : LWPalette.tungstenGoldBright).opacity(0.6), lineWidth: 1))
+    }
+}
 
 struct GoogleLogoView: View {
     var size: CGFloat = 20
@@ -246,10 +376,10 @@ struct GoogleLogoView: View {
                 ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: stroke, lineCap: .butt))
             }
 
-            arc(from: -135, to: -40, color: Color(hex: 0xEA4335))   // Red
-            arc(from: 140, to: 225, color: Color(hex: 0xFBBC05))   // Yellow
-            arc(from: 42, to: 142, color: Color(hex: 0x34A853))    // Green
-            arc(from: -12, to: 45, color: Color(hex: 0x4285F4))    // Blue
+            arc(from: -135, to: -40, color: Color(hex: 0xEA4335))
+            arc(from: 140, to: 225, color: Color(hex: 0xFBBC05))
+            arc(from: 42, to: 142, color: Color(hex: 0x34A853))
+            arc(from: -12, to: 45, color: Color(hex: 0x4285F4))
 
             let barRect = CGRect(x: center.x - stroke * 0.05, y: center.y - stroke * 0.5, width: radius + stroke * 0.48, height: stroke)
             ctx.fill(Path(barRect), with: .color(Color(hex: 0x4285F4)))
@@ -259,25 +389,93 @@ struct GoogleLogoView: View {
     }
 }
 
-// MARK: - Shared Broadcast UI Controls
+struct TacticalSectionHeader: View {
+    let title: String
+    var subtitle: String? = nil
+    var accent: Color = Color(hex: 0xD31F3C)
+    @Environment(\.lwPalette) private var pal
+
+    var body: some View {
+        HStack(spacing: 10) {
+            SlantedPlateShape(skew: 2)
+                .fill(accent)
+                .frame(width: 6, height: subtitle == nil ? 22 : 34)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(LWFont.alexandria(14, weight: .black))
+                    .foregroundColor(pal.studioInk)
+                    .lineLimit(1)
+                if let subtitle = subtitle {
+                    Text(subtitle)
+                        .font(LWFont.cairo(11))
+                        .foregroundColor(pal.studioMuted)
+                        .lineLimit(1)
+                }
+            }
+        }
+    }
+}
+
+struct TacticalStatBadge: View {
+    let label: String
+    let value: String
+    let accent: Color
+    @Environment(\.lwPalette) private var pal
+
+    var body: some View {
+        let shape = ChamferedRectShape(cut: 7)
+        HStack(spacing: 8) {
+            Rectangle().fill(accent).frame(width: 3.5, height: 26)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(label)
+                    .font(LWFont.cairo(9, weight: .bold))
+                    .foregroundColor(pal.studioMuted)
+                    .lineLimit(1)
+                Text(value)
+                    .font(LWFont.barlow(value.count > 14 ? 11 : 16, weight: .black))
+                    .foregroundColor(pal.studioInk)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(shape.fill(pal.studioSurface))
+        .overlay(shape.stroke(pal.studioInk.opacity(0.85), lineWidth: 1.2))
+    }
+}
+
+// MARK: - Shared Broadcast UI Controls (Matching Android NeonGlassCard, NeonActionButton, SubScreenTopBar, TacticalMenuFrame)
 
 struct LWCard<Content: View>: View {
     var accent: Color? = nil
+    var background: Color? = nil
     var padding: CGFloat = 12
     @Environment(\.lwPalette) private var pal
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        content()
-            .padding(padding)
-            .background(
-                ChamferedRectShape(cut: 10)
-                    .fill(pal.studioSurface.opacity(pal.isDark ? 0.94 : 0.96))
-            )
-            .overlay(
-                ChamferedRectShape(cut: 10)
-                    .stroke((accent ?? pal.studioBorder).opacity(accent == nil ? 0.9 : 0.75), lineWidth: accent == nil ? 1 : 1.5)
-            )
+        let shape = ChamferedRectShape(cut: 14)
+        let borderCol = accent ?? pal.studioBorder
+        let topStripCol = (accent == nil || accent == pal.studioInk || accent == pal.studioBorder) ? pal.broadcastRed : borderCol
+        ZStack(alignment: .topLeading) {
+            content()
+                .padding(padding)
+            Rectangle()
+                .fill(topStripCol)
+                .frame(width: 68, height: 3)
+        }
+        .background(
+            ZStack {
+                shape.fill(background ?? pal.studioSurface.opacity(pal.isDark ? 0.96 : 0.97))
+                TacticalDiagonalHatchOverlay(color: pal.isDark ? LWPalette.broadcastWhite : pal.studioInk, alpha: 0.025)
+                    .clipShape(shape)
+            }
+        )
+        .overlay(
+            shape.stroke(borderCol.opacity(0.88), lineWidth: 1.5)
+        )
+        .shadow(color: LWPalette.hudInk.opacity(pal.isDark ? 0.42 : 0.16), radius: 0, x: 4, y: 4)
     }
 }
 
@@ -286,46 +484,53 @@ struct LWPrimaryButton: View {
     var subtitle: String? = nil
     var icon: String? = nil
     var color: Color? = nil
-    var foreground: Color = .white
+    var foreground: Color? = nil
     var compact: Bool = false
+    var enabled: Bool = true
     let action: () -> Void
     @Environment(\.lwPalette) private var pal
 
     var body: some View {
         let bg = color ?? pal.broadcastRed
+        let isBright = (color == pal.tungstenGold || color == LWPalette.tungstenGoldBright || color == LWPalette.broadcastWhite)
+        let fg = foreground ?? (!enabled ? pal.studioMuted : (isBright ? LWPalette.hudInk : LWPalette.broadcastWhite))
+        let shape = ChamferedRectShape(cut: 10)
         Button(action: action) {
             HStack(spacing: 8) {
+                if enabled {
+                    Rectangle().fill(fg.opacity(0.55)).frame(width: 4, height: 20)
+                }
                 if let icon = icon {
                     Image(systemName: icon)
                         .font(.system(size: compact ? 15 : 18, weight: .bold))
-                        .foregroundColor(foreground)
+                        .foregroundColor(fg)
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
-                        .font(LWFont.alexandria(compact ? 13 : 16, weight: .heavy))
-                        .foregroundColor(foreground)
+                        .font(LWFont.alexandria(compact ? 13 : 15, weight: .black))
+                        .foregroundColor(fg)
                         .lineLimit(1)
                     if let subtitle = subtitle {
                         Text(subtitle)
                             .font(LWFont.cairo(10, weight: .semibold))
-                            .foregroundColor(foreground.opacity(0.85))
+                            .foregroundColor(fg.opacity(0.85))
                             .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, compact ? 12 : 16)
-            .padding(.vertical, compact ? 10 : 12)
-            .frame(minHeight: 48)
-            .background(
-                ChamferedRectShape(cut: 10)
-                    .fill(bg)
-            )
+            .frame(minHeight: 50)
+            .background(shape.fill(enabled ? bg : pal.studioPanel))
             .overlay(
-                ChamferedRectShape(cut: 10)
-                    .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                shape.stroke(
+                    enabled ? (pal.isDark ? LWPalette.broadcastWhite.opacity(0.28) : pal.studioInk) : pal.studioBorder,
+                    lineWidth: 1.5
+                )
             )
+            .shadow(color: enabled ? LWPalette.hudInk.opacity(pal.isDark ? 0.45 : 0.24) : .clear, radius: 0, x: 3, y: 3)
         }
+        .disabled(!enabled)
         .buttonStyle(.plain)
     }
 }
@@ -339,6 +544,7 @@ struct LWSecondaryButton: View {
 
     var body: some View {
         let stroke = accent ?? pal.studioBorder
+        let shape = ChamferedRectShape(cut: 8)
         Button(action: action) {
             HStack(spacing: 7) {
                 if let icon = icon {
@@ -354,14 +560,8 @@ struct LWSecondaryButton: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
             .frame(minHeight: 48)
-            .background(
-                ChamferedRectShape(cut: 8)
-                    .fill(pal.studioSurface.opacity(0.92))
-            )
-            .overlay(
-                ChamferedRectShape(cut: 8)
-                    .stroke(stroke, lineWidth: 1.2)
-            )
+            .background(shape.fill(pal.studioSurface.opacity(0.92)))
+            .overlay(shape.stroke(stroke, lineWidth: 1.3))
         }
         .buttonStyle(.plain)
     }
@@ -375,42 +575,168 @@ struct LWTopHeader: View {
     @Environment(\.lwPalette) private var pal
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button(action: onBack) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundColor(pal.studioInk)
-                    .frame(width: 48, height: 48)
-                    .background(ChamferedRectShape(cut: 8).fill(pal.studioSurface))
-                    .overlay(ChamferedRectShape(cut: 8).stroke(pal.studioBorder, lineWidth: 1))
-            }
-            .accessibilityLabel("رجوع")
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(LWFont.alexandria(17, weight: .heavy))
-                    .foregroundColor(pal.studioInk)
-                    .lineLimit(1)
-                if let subtitle = subtitle {
-                    Text(subtitle)
-                        .font(LWFont.cairo(11))
-                        .foregroundColor(pal.studioMuted)
-                        .lineLimit(1)
+        let backShape = ChamferedRectShape(cut: 8)
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Button(action: onBack) {
+                    Image(systemName: "arrow.forward")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(LWPalette.broadcastWhite)
+                        .frame(width: 48, height: 48)
+                        .background(backShape.fill(LWPalette.hudInk))
+                        .overlay(backShape.stroke(pal.isDark ? pal.studioBorder : .clear, lineWidth: 1))
                 }
+                .accessibilityLabel("رجوع")
+
+                SlantedPlateShape(skew: 2)
+                    .fill(pal.broadcastRed)
+                    .frame(width: 5, height: 24)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(LWFont.alexandria(18, weight: .black))
+                        .foregroundColor(pal.studioInk)
+                        .lineLimit(1)
+                    if let subtitle = subtitle {
+                        Text(subtitle)
+                            .font(LWFont.cairo(11))
+                            .foregroundColor(pal.studioMuted)
+                            .lineLimit(1)
+                    }
+                }
+
+                Spacer()
+
+                if let trailing = trailingText {
+                    HStack(spacing: 6) {
+                        Image(systemName: "shippingbox.fill")
+                            .font(.system(size: 13))
+                            .foregroundColor(LWPalette.tungstenGoldBright)
+                        Text(trailing)
+                            .font(LWFont.barlow(14, weight: .black))
+                            .foregroundColor(LWPalette.broadcastWhite)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(ChamferedRectShape(cut: 7).fill(LWPalette.hudInk))
+                    .overlay(ChamferedRectShape(cut: 7).stroke(LWPalette.tungstenGoldBright.opacity(0.55), lineWidth: 1))
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .background(pal.studioSurface.opacity(0.94))
+
+            HStack(spacing: 0) {
+                Rectangle().fill(pal.broadcastRed).frame(width: 96, height: 3)
+                Rectangle().fill(pal.isDark ? pal.studioBorder : pal.studioInk).frame(height: 2)
+            }
+        }
+    }
+}
+
+struct TacticalMenuFrame<Content: View>: View {
+    let currentScreen: GameScreen
+    @ObservedObject var store: GameStore
+    var backdropImage: String = "img_armory_studio_bg"
+    @ViewBuilder var content: (_ isTablet: Bool) -> Content
+    @Environment(\.lwPalette) private var pal
+
+    var body: some View {
+        GeometryReader { geo in
+            let isTablet = geo.size.width >= 900 && geo.size.height >= 560
+            ZStack {
+                LWStudioBackdrop(imageName: backdropImage)
+                HStack(spacing: 0) {
+                    if isTablet {
+                        tabletRail
+                    }
+                    content(isTablet)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+    }
+
+    private var tabletRail: some View {
+        VStack(spacing: 0) {
+            // Level Badge
+            let badgeShape = ChamferedRectShape(cut: 9)
+            VStack(spacing: 0) {
+                Text("مستوى")
+                    .font(LWFont.cairo(8, weight: .bold))
+                    .foregroundColor(LWPalette.broadcastWhite.opacity(0.85))
+                Text("\(store.level)")
+                    .font(LWFont.barlow(20, weight: .black))
+                    .foregroundColor(LWPalette.broadcastWhite)
+            }
+            .frame(width: 54, height: 54)
+            .background(badgeShape.fill(pal.broadcastRed))
+
+            Spacer()
+
+            VStack(spacing: 7) {
+                railBtn(.home, icon: "house.fill", label: "الرئيسية", accent: pal.broadcastRed)
+                railBtn(.loadout, icon: "shield.lefthalf.filled", label: "الترسانة", accent: pal.alphaBlue)
+                railBtn(.gunsmith, icon: "wrench.and.screwdriver.fill", label: "الورشة", accent: pal.tungstenGold)
+                railBtn(.seasonPass, icon: "star.circle.fill", label: "الموسم", accent: pal.broadcastRed, badge: store.claimableSeasonCount > 0 ? "\(store.claimableSeasonCount)" : nil)
+                let boxCount = store.pendingLootBoxes.count + (store.dailyLoginAvailable ? 1 : 0)
+                railBtn(.lootBoxes, icon: "shippingbox.fill", label: "الصناديق", accent: pal.tungstenGold, badge: boxCount > 0 ? "\(boxCount)" : nil)
+                railBtn(.friends, icon: "person.2.fill", label: "الأصدقاء", accent: pal.alphaBlue)
+                railBtn(.leaderboard, icon: "chart.bar.fill", label: "الترتيب", accent: pal.broadcastRed)
             }
 
             Spacer()
 
-            if let trailing = trailingText {
-                Text(trailing)
-                    .font(LWFont.chakra(12, weight: .bold))
-                    .foregroundColor(pal.tungstenGold)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(ChamferedRectShape(cut: 6).fill(pal.studioSurface))
-                    .overlay(ChamferedRectShape(cut: 6).stroke(pal.tungstenGold.opacity(0.5), lineWidth: 1))
+            railBtn(.settings, icon: "gearshape.fill", label: "إعدادات", accent: LWPalette.broadcastWhite)
+        }
+        .padding(.vertical, 14)
+        .frame(width: 84)
+        .frame(maxHeight: .infinity)
+        .background(LWPalette.hudInk)
+        .overlay(
+            Rectangle()
+                .fill(pal.isDark ? pal.studioBorder : LWPalette.hudInk)
+                .frame(width: 1),
+            alignment: .trailing
+        )
+    }
+
+    private func railBtn(_ target: GameScreen, icon: String, label: String, accent: Color, badge: String? = nil) -> some View {
+        let selected = currentScreen == target
+        let shape = ChamferedRectShape(cut: 7)
+        return Button {
+            if target == .leaderboard {
+                store.syncLocalLeaderboard()
+                store.fetchGlobalLeaderboard()
+            }
+            store.screen = target
+        } label: {
+            ZStack(alignment: .topLeading) {
+                VStack(spacing: 2) {
+                    Image(systemName: icon)
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(selected ? LWPalette.broadcastWhite : LWPalette.broadcastWhite.opacity(0.68))
+                    Text(label)
+                        .font(LWFont.cairo(9, weight: selected ? .black : .semibold))
+                        .foregroundColor(selected ? LWPalette.broadcastWhite : LWPalette.broadcastWhite.opacity(0.68))
+                        .lineLimit(1)
+                }
+                .frame(width: 66, height: 48)
+                .background(shape.fill(selected ? accent : Color.clear))
+                .overlay(shape.stroke(selected ? Color.clear : LWPalette.broadcastWhite.opacity(0.14), lineWidth: 1))
+
+                if let badge = badge {
+                    Text(badge)
+                        .font(LWFont.barlow(9, weight: .black))
+                        .foregroundColor(LWPalette.hudInk)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(SlantedPlateShape(skew: 3).fill(LWPalette.tungstenGoldBright))
+                        .padding(3)
+                }
             }
         }
+        .buttonStyle(.plain)
     }
 }
 
@@ -429,7 +755,7 @@ struct LWStatBar: View {
                     .foregroundColor(pal.studioMuted)
                 Spacer()
                 Text(valueText)
-                    .font(LWFont.chakra(11, weight: .bold))
+                    .font(LWFont.barlow(13, weight: .black))
                     .foregroundColor(pal.studioInk)
             }
             GeometryReader { geo in

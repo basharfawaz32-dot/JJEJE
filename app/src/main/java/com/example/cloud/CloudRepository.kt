@@ -29,6 +29,16 @@ class CloudRepository(context: Context) {
 
     private fun currentUidOrNull(): String? = auth.currentUser?.uid
 
+    private fun sanitizeDisplayName(raw: String, fallback: String): String {
+        val cleaned = raw.replace(Regex("[\\n\\r\\t<>]"), "").trim()
+        return cleaned.ifEmpty { fallback }.take(24)
+    }
+
+    private fun sanitizeHttpsUrl(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        return if (trimmed.startsWith("https://") && trimmed.length <= 500) trimmed else null
+    }
+
     fun observeGlobalLeaderboard(localUserId: String?, limitCount: Long = 50L): Flow<List<LeaderboardEntry>> =
         callbackFlow {
             val path = "public_leaderboard"
@@ -130,7 +140,7 @@ class CloudRepository(context: Context) {
         photoUrl: String?
     ): Result<Unit> {
         val uid = currentUidOrNull() ?: return Result.failure(IllegalStateException("يجب تسجيل الدخول بحساب قوقل أولاً."))
-        val safeName = displayName.trim().ifEmpty { "لاعب" }.take(24)
+        val safeName = sanitizeDisplayName(displayName, "لاعب")
         val safeCode = friendCode.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }.take(6)
         val safeCard = tagCardId.trim().ifEmpty { "card_default" }.take(40)
         val safeLevel = level.coerceIn(1, 9999)
@@ -138,6 +148,7 @@ class CloudRepository(context: Context) {
         val safeWins = wins.coerceIn(0, 1_000_000)
         val safeElims = eliminations.coerceIn(0, 10_000_000)
         val safeBlasters = unlockedBlastersCount.coerceIn(1, 200)
+        val safePhotoUrl = sanitizeHttpsUrl(photoUrl)
 
         val profilePath = "users/$uid"
         val boardPath = "public_leaderboard/$uid"
@@ -145,9 +156,15 @@ class CloudRepository(context: Context) {
 
         return try {
             val profileRef = db.document(profilePath)
+            val boardRef = db.document(boardPath)
             val existingProfile = profileRef.get().await()
+            val existingBoard = boardRef.get().await()
+            val codeRef = if (safeCode.length == 6) db.document(codePath) else null
+            val existingCode = codeRef?.get()?.await()
+
+            val batch = db.batch()
             if (!existingProfile.exists()) {
-                val payload = mapOf(
+                val payload = mutableMapOf<String, Any>(
                     "userId" to uid,
                     "displayName" to safeName,
                     "friendCode" to safeCode,
@@ -157,11 +174,11 @@ class CloudRepository(context: Context) {
                     "eliminations" to safeElims,
                     "unlockedBlastersCount" to safeBlasters,
                     "tagCardId" to safeCard,
-                    "photoUrl" to photoUrl?.take(500),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null }
-                profileRef.set(payload).await()
+                )
+                if (safePhotoUrl != null) payload["photoUrl"] = safePhotoUrl
+                batch.set(profileRef, payload)
             } else {
                 val updates = mutableMapOf<String, Any>(
                     "displayName" to safeName,
@@ -173,13 +190,11 @@ class CloudRepository(context: Context) {
                     "tagCardId" to safeCard,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                if (!photoUrl.isNullOrBlank()) updates["photoUrl"] = photoUrl.take(500)
-                profileRef.update(updates).await()
+                if (safePhotoUrl != null) updates["photoUrl"] = safePhotoUrl
+                batch.update(profileRef, updates)
             }
 
             // 2) Public non-PII leaderboard entry
-            val boardRef = db.document(boardPath)
-            val existingBoard = boardRef.get().await()
             if (!existingBoard.exists()) {
                 val payload = mapOf(
                     "userId" to uid,
@@ -192,7 +207,7 @@ class CloudRepository(context: Context) {
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                boardRef.set(payload).await()
+                batch.set(boardRef, payload)
             } else {
                 val updates = mapOf<String, Any>(
                     "displayName" to safeName,
@@ -203,15 +218,14 @@ class CloudRepository(context: Context) {
                     "tagCardId" to safeCard,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                boardRef.update(updates).await()
+                batch.update(boardRef, updates)
             }
 
             // 3) Single-document friend code lookup record
-            if (safeCode.length == 6) {
-                val codeRef = db.document(codePath)
-                val existingCode = codeRef.get().await()
+            if (codeRef != null && existingCode != null) {
                 if (!existingCode.exists()) {
-                    codeRef.set(
+                    batch.set(
+                        codeRef,
                         mapOf(
                             "userId" to uid,
                             "displayName" to safeName,
@@ -219,18 +233,20 @@ class CloudRepository(context: Context) {
                             "wins" to safeWins,
                             "createdAt" to FieldValue.serverTimestamp()
                         )
-                    ).await()
+                    )
                 } else if (existingCode.getString("userId") == uid) {
-                    codeRef.update(
+                    batch.update(
+                        codeRef,
                         mapOf(
                             "displayName" to safeName,
                             "level" to safeLevel,
                             "wins" to safeWins
                         )
-                    ).await()
+                    )
                 }
             }
 
+            batch.commit().await()
             Result.success(Unit)
         } catch (ce: CancellationException) {
             throw ce
@@ -284,7 +300,7 @@ class CloudRepository(context: Context) {
             if (friendUid == uid) {
                 return Result.failure(IllegalArgumentException("لا يمكنك إضافة نفسك كصديق."))
             }
-            val friendName = (data["displayName"] as? String).orEmpty().ifBlank { "صديق" }.take(24)
+            val friendName = sanitizeDisplayName((data["displayName"] as? String).orEmpty(), "صديق")
             val friendLevel = ((data["level"] as? Number)?.toInt() ?: 1).coerceIn(1, 9999)
             val friendWins = ((data["wins"] as? Number)?.toInt() ?: 0).coerceIn(0, 1_000_000)
 
@@ -329,13 +345,13 @@ class CloudRepository(context: Context) {
         return try {
             val friendRef = db.document(friendPath)
             val existing = friendRef.get().await()
-            val syntheticCode = entry.id.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }.padEnd(6, 'X').take(6)
+            val safeFriendName = sanitizeDisplayName(entry.name, "صديق")
             if (!existing.exists()) {
                 friendRef.set(
                     mapOf(
                         "friendUid" to entry.id,
-                        "displayName" to entry.name.take(24).ifBlank { "صديق" },
-                        "friendCode" to syntheticCode,
+                        "displayName" to safeFriendName,
+                        "friendCode" to "PUBLIC",
                         "level" to entry.level.coerceIn(1, 9999),
                         "wins" to entry.wins.coerceIn(0, 1_000_000),
                         "createdAt" to FieldValue.serverTimestamp()
@@ -344,13 +360,13 @@ class CloudRepository(context: Context) {
             } else {
                 friendRef.update(
                     mapOf(
-                        "displayName" to entry.name.take(24).ifBlank { "صديق" },
+                        "displayName" to safeFriendName,
                         "level" to entry.level.coerceIn(1, 9999),
                         "wins" to entry.wins.coerceIn(0, 1_000_000)
                     )
                 ).await()
             }
-            Result.success(entry.name)
+            Result.success(safeFriendName)
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {

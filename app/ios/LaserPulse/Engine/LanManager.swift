@@ -47,11 +47,34 @@ final class LanManager: ObservableObject {
 
     private weak var localStore: GameStore?
 
+    private static let maxLineBytes = 4096
+    private static let maxBufferBytes = 65536
+
     private final class HostClient {
         let conn: NWConnection
         var playerId: String?
         var buffer = Data()
+        var lastShotTime: TimeInterval = 0
+        var lastPowerUpTime: TimeInterval = 0
         init(_ conn: NWConnection) { self.conn = conn }
+    }
+
+    private static func sanitizeName(_ raw: String?) -> String {
+        let cleaned = (raw ?? "")
+            .replacingOccurrences(of: "\n", with: "")
+            .replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\t", with: "")
+            .replacingOccurrences(of: "<", with: "")
+            .replacingOccurrences(of: ">", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "مقاتل" : String(cleaned.prefix(16))
+    }
+
+    private static func sanitizeBlasterId(_ raw: String?) -> String {
+        guard let candidate = raw, LightWarsCatalog.blasters.contains(where: { $0.id == candidate }) else {
+            return "viper"
+        }
+        return candidate
     }
 
     init() {
@@ -277,12 +300,14 @@ final class LanManager: ObservableObject {
     }
 
     private func handleShotOnHost(shooterId: String, targetId: String?, damage: Int, colorHex: Int64) {
-        guard matchActive, let sIdx = players.firstIndex(where: { $0.id == shooterId }) else { return }
+        guard isHosting, matchActive, let sIdx = players.firstIndex(where: { $0.id == shooterId }) else { return }
         guard let tId = targetId, let tIdx = players.firstIndex(where: { $0.id == tId }), sIdx != tIdx else { return }
-        guard !players[tIdx].isEliminated else { return }
+        guard !players[sIdx].isEliminated, !players[tIdx].isEliminated else { return }
         if config.mode.isTeamMode && !config.friendlyFire && players[sIdx].team == players[tIdx].team { return }
 
-        let dmg = min(260, max(5, damage))
+        let baseDmg = LightWarsCatalog.blaster(id: players[sIdx].blasterId).damage
+        let maxAllowedDmg = min(360, max(20, baseDmg * 2))
+        let dmg = min(maxAllowedDmg, max(5, damage))
         players[tIdx].hp = max(0, players[tIdx].hp - dmg)
         let killed = players[tIdx].hp == 0
         if killed {
@@ -352,13 +377,24 @@ final class LanManager: ObservableObject {
         client.conn.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, isComplete, err in
             guard let self = self else { return }
             if let data = data, !data.isEmpty {
+                if client.buffer.count + data.count > Self.maxBufferBytes {
+                    client.buffer.removeAll()
+                    self.removeHostClient(key)
+                    return
+                }
                 client.buffer.append(data)
                 while let nl = client.buffer.firstIndex(of: 0x0A) {
                     let lineData = client.buffer.subdata(in: 0..<nl)
                     client.buffer.removeSubrange(0...nl)
-                    if let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any] {
+                    if lineData.count <= Self.maxLineBytes,
+                       let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any] {
                         self.processHostMessage(obj, from: client)
                     }
+                }
+                if client.buffer.count > Self.maxLineBytes {
+                    client.buffer.removeAll()
+                    self.removeHostClient(key)
+                    return
                 }
             }
             if isComplete || err != nil {
@@ -385,7 +421,9 @@ final class LanManager: ObservableObject {
         DispatchQueue.main.async {
             switch type {
             case "JOIN":
-                guard let pid = json["playerId"] as? String, !pid.isEmpty else { return }
+                guard let rawPid = json["playerId"] as? String else { return }
+                let pid = String(rawPid.trimmingCharacters(in: .whitespacesAndNewlines).prefix(64))
+                guard !pid.isEmpty else { return }
                 let existing = self.players.contains { $0.id == pid }
                 if !existing && self.players.count >= self.config.maxPlayers {
                     let err: [String: Any] = ["type": "ERROR", "message": "الغرفة ممتلئة (\(self.config.maxPlayers)/\(self.config.maxPlayers))"]
@@ -396,15 +434,16 @@ final class LanManager: ObservableObject {
                 let alphaCount = self.players.filter { $0.team == .alpha }.count
                 let bravoCount = self.players.filter { $0.team == .bravo }.count
                 let team: Team = self.config.mode.isTeamMode ? (alphaCount <= bravoCount ? .alpha : .bravo) : .none
+                let cleanRank = min(9999, max(1, (json["rank"] as? Int) ?? 1))
                 let p = PlayerState(
                     id: pid,
-                    name: (json["name"] as? String) ?? "مقاتل",
-                    rank: (json["rank"] as? Int) ?? 1,
+                    name: Self.sanitizeName(json["name"] as? String),
+                    rank: cleanRank,
                     team: team,
                     hp: self.config.maxHp,
                     maxHp: self.config.maxHp,
                     isHost: false,
-                    blasterId: (json["blasterId"] as? String) ?? "viper",
+                    blasterId: Self.sanitizeBlasterId(json["blasterId"] as? String),
                     laserColorHex: Int64((json["laserColorHex"] as? NSNumber)?.int64Value ?? Int64(bitPattern: 0xFFFF2A6D)),
                     slotNumber: self.players.count + 1
                 )
@@ -412,13 +451,19 @@ final class LanManager: ObservableObject {
                 self.players.append(p)
                 self.broadcastState()
             case "SHOT":
-                let shooter = client.playerId ?? (json["shooterId"] as? String ?? "")
-                let target = json["targetId"] as? String
+                guard let shooter = client.playerId, !shooter.isEmpty else { return }
+                let now = Date().timeIntervalSince1970
+                guard now - client.lastShotTime >= 0.05 else { return }
+                client.lastShotTime = now
+                let target = (json["targetId"] as? String).map { String($0.prefix(64)) }
                 let dmg = (json["damage"] as? Int) ?? 20
                 let color = Int64((json["colorHex"] as? NSNumber)?.int64Value ?? Int64(bitPattern: 0xFF00F0FF))
                 self.handleShotOnHost(shooterId: shooter, targetId: target, damage: dmg, colorHex: color)
             case "POWERUP":
-                let sender = client.playerId ?? (json["senderId"] as? String ?? "")
+                guard let sender = client.playerId, !sender.isEmpty else { return }
+                let now = Date().timeIntervalSince1970
+                guard now - client.lastPowerUpTime >= 1.0 else { return }
+                client.lastPowerUpTime = now
                 if let raw = json["powerUp"] as? String, let pu = PowerUpType(rawValue: raw) {
                     self.handlePowerUpOnHost(senderId: sender, powerUp: pu)
                 }
@@ -430,7 +475,7 @@ final class LanManager: ObservableObject {
             case "LOADOUT":
                 guard let pid = client.playerId,
                       let idx = self.players.firstIndex(where: { $0.id == pid }) else { return }
-                self.players[idx].blasterId = (json["blasterId"] as? String) ?? "viper"
+                self.players[idx].blasterId = Self.sanitizeBlasterId(json["blasterId"] as? String)
                 self.players[idx].laserColorHex = Int64((json["laserColorHex"] as? NSNumber)?.int64Value ?? Int64(bitPattern: 0xFF00F0FF))
                 self.broadcastState()
             default:
@@ -683,11 +728,18 @@ final class LanManager: ObservableObject {
         clientConn?.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, isComplete, err in
             guard let self = self else { return }
             if let data = data, !data.isEmpty {
+                if self.clientBuffer.count + data.count > Self.maxBufferBytes {
+                    self.clientBuffer.removeAll()
+                    self.stopClient()
+                    DispatchQueue.main.async { self.onDisconnected?() }
+                    return
+                }
                 self.clientBuffer.append(data)
                 while let nl = self.clientBuffer.firstIndex(of: 0x0A) {
                     let lineData = self.clientBuffer.subdata(in: 0..<nl)
                     self.clientBuffer.removeSubrange(0...nl)
-                    if let json = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any] {
+                    if lineData.count <= Self.maxLineBytes * 8,
+                       let json = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any] {
                         self.handleServerMessage(json)
                     }
                 }
@@ -708,38 +760,38 @@ final class LanManager: ObservableObject {
         DispatchQueue.main.async {
             switch type {
             case "STATE":
-                self.roomCode = (json["roomCode"] as? String) ?? "----"
-                self.hostName = (json["hostName"] as? String) ?? "HOST"
-                self.timeRemainingSec = (json["timeRemainingSec"] as? Int) ?? 180
+                self.roomCode = String(((json["roomCode"] as? String) ?? "----").prefix(8))
+                self.hostName = Self.sanitizeName(json["hostName"] as? String)
+                self.timeRemainingSec = min(3600, max(0, (json["timeRemainingSec"] as? Int) ?? 180))
                 self.matchActive = (json["matchActive"] as? Bool) ?? false
                 if let cfg = json["config"] as? [String: Any] {
                     self.config = MatchConfig(
                         mode: GameMode(rawValue: (cfg["mode"] as? String) ?? "TEAMS") ?? .teams,
-                        durationSec: (cfg["durationSec"] as? Int) ?? 180,
-                        maxHp: (cfg["maxHp"] as? Int) ?? 500,
+                        durationSec: min(1200, max(30, (cfg["durationSec"] as? Int) ?? 180)),
+                        maxHp: min(2000, max(50, (cfg["maxHp"] as? Int) ?? 500)),
                         friendlyFire: (cfg["friendlyFire"] as? Bool) ?? false,
-                        respawnSec: (cfg["respawnSec"] as? Int) ?? 4
+                        respawnSec: min(30, max(1, (cfg["respawnSec"] as? Int) ?? 4))
                     )
                 }
                 if let arr = json["players"] as? [[String: Any]] {
-                    self.players = arr.map { o in
+                    self.players = arr.prefix(12).map { o in
                         PlayerState(
-                            id: (o["id"] as? String) ?? "",
-                            name: (o["name"] as? String) ?? "مقاتل",
-                            rank: (o["rank"] as? Int) ?? 1,
+                            id: String(((o["id"] as? String) ?? "").prefix(64)),
+                            name: Self.sanitizeName(o["name"] as? String),
+                            rank: min(9999, max(1, (o["rank"] as? Int) ?? 1)),
                             team: Team(rawValue: (o["team"] as? String) ?? "NONE") ?? .none,
-                            hp: (o["hp"] as? Int) ?? 500,
-                            maxHp: (o["maxHp"] as? Int) ?? 500,
-                            score: (o["score"] as? Int) ?? 0,
-                            eliminations: (o["eliminations"] as? Int) ?? 0,
-                            deaths: (o["deaths"] as? Int) ?? 0,
+                            hp: min(2000, max(0, (o["hp"] as? Int) ?? 500)),
+                            maxHp: min(2000, max(50, (o["maxHp"] as? Int) ?? 500)),
+                            score: max(0, (o["score"] as? Int) ?? 0),
+                            eliminations: max(0, (o["eliminations"] as? Int) ?? 0),
+                            deaths: max(0, (o["deaths"] as? Int) ?? 0),
                             isHost: (o["isHost"] as? Bool) ?? false,
                             isEliminated: (o["isEliminated"] as? Bool) ?? false,
-                            respawnRemainingSec: (o["respawnRemainingSec"] as? Int) ?? 0,
+                            respawnRemainingSec: min(60, max(0, (o["respawnRemainingSec"] as? Int) ?? 0)),
                             isFlashed: (o["isFlashed"] as? Bool) ?? false,
-                            blasterId: (o["blasterId"] as? String) ?? "viper",
+                            blasterId: Self.sanitizeBlasterId(o["blasterId"] as? String),
                             laserColorHex: Int64((o["laserColorHex"] as? NSNumber)?.int64Value ?? Int64(bitPattern: 0xFFFFD166)),
-                            slotNumber: (o["slotNumber"] as? Int) ?? 1
+                            slotNumber: min(12, max(1, (o["slotNumber"] as? Int) ?? 1))
                         )
                     }
                 }

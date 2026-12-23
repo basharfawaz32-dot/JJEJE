@@ -1,6 +1,7 @@
 import SwiftUI
+import UIKit
 
-// MARK: - 3) HostLobbyView (Cross-Play Wi-Fi Room Setup)
+// MARK: - 3) HostLobbyView (Cross-Play Wi-Fi Room Setup — Matches Android HostLobbyScreen.kt)
 
 struct HostLobbyView: View {
     @ObservedObject var store: GameStore
@@ -8,148 +9,207 @@ struct HostLobbyView: View {
     @Environment(\.lwPalette) private var pal
 
     var body: some View {
-        ZStack {
-            LWStudioBackdrop(imageName: "img_arena_bg", opacity: 0.30)
+        GeometryReader { geo in
+            let isTablet = geo.size.width >= 900 && geo.size.height >= 560
+            ZStack {
+                LWStudioBackdrop(imageName: "img_arena_bg", opacity: 0.34)
 
-            VStack(spacing: 10) {
-                LWTopHeader(
-                    title: "إعداد الغرفة المحلية",
-                    subtitle: "تقبل لاعبي آيفون وأندرويد على نفس شبكة Wi-Fi",
-                    onBack: {
-                        lan.stopHost()
-                        store.screen = .home
-                    },
-                    trailingText: "IP: \(lan.localIp)"
-                )
+                VStack(spacing: 0) {
+                    LWTopHeader(
+                        title: "غرفة المضيف المحلية",
+                        subtitle: "تقبل لاعبي آيفون وأندرويد على نفس شبكة Wi-Fi",
+                        onBack: {
+                            lan.stopHost()
+                            store.screen = .home
+                        },
+                        trailingText: "IP: \(lan.localIp)"
+                    )
 
-                HStack(spacing: 12) {
-                    // Left: Settings & Start
-                    VStack(spacing: 10) {
-                        LWCard(accent: pal.broadcastRed) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text("رمز الغرفة")
-                                        .font(LWFont.cairo(11, weight: .bold))
-                                        .foregroundColor(pal.studioMuted)
-                                    Spacer()
-                                    Text(lan.roomCode)
-                                        .font(LWFont.mono(22, weight: .bold))
-                                        .foregroundColor(pal.broadcastRed)
-                                }
-
-                                Text("اختر نمط اللعب")
-                                    .font(LWFont.cairo(11, weight: .bold))
-                                    .foregroundColor(pal.studioMuted)
-
-                                HStack(spacing: 6) {
-                                    ForEach(GameMode.allCases) { mode in
-                                        let active = lan.config.mode == mode
-                                        Button {
-                                            var cfg = lan.config
-                                            cfg.mode = mode
-                                            lan.updateConfig(cfg)
-                                        } label: {
-                                            Text(mode.shortAr)
-                                                .font(LWFont.alexandria(11, weight: .bold))
-                                                .foregroundColor(active ? .white : pal.studioInk)
-                                                .frame(maxWidth: .infinity, minHeight: 48)
-                                                .background(ChamferedRectShape(cut: 7).fill(active ? pal.broadcastRed : pal.studioPanel))
-                                        }
-                                        .buttonStyle(.plain)
-                                    }
-                                }
-
-                                HStack(spacing: 8) {
-                                    chipGroup(title: "المدة", options: [120, 180, 300], selected: lan.config.durationSec, label: { "\($0 / 60)د" }) { v in
-                                        var cfg = lan.config; cfg.durationSec = v; lan.updateConfig(cfg)
-                                    }
-                                    chipGroup(title: "الصحة", options: [250, 500, 1000], selected: lan.config.maxHp, label: { "\($0)" }) { v in
-                                        var cfg = lan.config; cfg.maxHp = v; lan.updateConfig(cfg)
-                                    }
-                                }
-                            }
-                        }
-
-                        if lan.config.mode.isTeamMode {
-                            LWSecondaryButton(title: "تبديل فريقي (ألفا / برافو)", icon: "arrow.left.arrow.right", accent: pal.alphaBlue) {
-                                lan.toggleLocalTeam()
-                            }
-                            .frame(maxWidth: .infinity)
-                        }
-
-                        LWPrimaryButton(
-                            title: "ابدأ المعركة الآن",
-                            subtitle: "\(lan.players.count) / \(lan.config.maxPlayers) لاعب جاهز",
-                            icon: "play.fill",
-                            color: pal.tacticalGreen
-                        ) {
-                            lan.hostStartMatch()
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .frame(maxWidth: 340)
-
-                    // Right: Connected Players List
-                    LWCard(padding: 12) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("اللاعبون المتصلون (\(lan.players.count)/\(lan.config.maxPlayers))")
-                                .font(LWFont.alexandria(14, weight: .heavy))
-                                .foregroundColor(pal.studioInk)
-
-                            ScrollView {
-                                VStack(spacing: 6) {
-                                    ForEach(lan.players) { p in
-                                        HStack(spacing: 8) {
-                                            Circle()
-                                                .fill(p.team.color)
-                                                .frame(width: 12, height: 12)
-                                            Text(p.name)
-                                                .font(LWFont.alexandria(12, weight: .bold))
-                                                .foregroundColor(pal.studioInk)
-                                            if p.isHost {
-                                                Text("مضيف")
-                                                    .font(LWFont.cairo(9, weight: .bold))
-                                                    .foregroundColor(pal.tungstenGold)
+                    HStack(spacing: isTablet ? 20 : 12) {
+                        // Left: Server Chips & Match Config
+                        ScrollView(showsIndicators: false) {
+                            VStack(spacing: 10) {
+                                LWCard(accent: pal.tacticalGreen, padding: 13) {
+                                    VStack(alignment: .leading, spacing: 10) {
+                                        HStack(spacing: 10) {
+                                            Image(systemName: "wifi.router.fill")
+                                                .font(.system(size: 20, weight: .bold))
+                                                .foregroundColor(pal.tacticalGreen)
+                                                .frame(width: 40, height: 40)
+                                                .background(RoundedRectangle(cornerRadius: 10).fill(pal.tacticalGreen.opacity(0.18)))
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text("السيرفر المحلي جاهز على جهازك")
+                                                    .font(LWFont.alexandria(13, weight: .black))
+                                                    .foregroundColor(pal.tacticalGreen)
+                                                Text("شارك الكود أو عنوان الشبكة مع أصدقائك على نفس الواي فاي")
+                                                    .font(LWFont.cairo(10))
+                                                    .foregroundColor(pal.studioMuted)
                                             }
-                                            Spacer()
-                                            Text(p.team.labelAr)
-                                                .font(LWFont.cairo(11, weight: .bold))
-                                                .foregroundColor(p.team.color)
                                         }
-                                        .padding(10)
-                                        .background(pal.studioPanel)
-                                        .clipShape(ChamferedRectShape(cut: 7))
+
+                                        HStack(spacing: 8) {
+                                            copyChip(title: "كود الغرفة", value: lan.roomCode, accent: pal.tungstenGold)
+                                            copyChip(title: "عنوان الشبكة", value: lan.localIp, accent: pal.alphaBlue)
+                                        }
+                                    }
+                                }
+
+                                LWCard(accent: pal.alphaBlue, padding: 13) {
+                                    VStack(alignment: .leading, spacing: 9) {
+                                        TacticalSectionHeader(title: "إعدادات الجولة", accent: pal.alphaBlue)
+
+                                        HStack(spacing: 6) {
+                                            ForEach(GameMode.allCases) { mode in
+                                                let active = lan.config.mode == mode
+                                                Button {
+                                                    var cfg = lan.config
+                                                    cfg.mode = mode
+                                                    cfg.friendlyFire = false
+                                                    lan.updateConfig(cfg)
+                                                } label: {
+                                                    Text(mode.shortAr)
+                                                        .font(LWFont.alexandria(11, weight: .black))
+                                                        .foregroundColor(active ? LWPalette.broadcastWhite : pal.studioInk)
+                                                        .frame(maxWidth: .infinity, minHeight: 48)
+                                                        .background(ChamferedRectShape(cut: 7).fill(active ? pal.broadcastRed : pal.studioPanel))
+                                                        .overlay(ChamferedRectShape(cut: 7).stroke(pal.studioInk, lineWidth: 1.4))
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
+                                        }
+
+                                        chipRow(title: "المدة:", options: [(60, "دقيقة"), (120, "دقيقتان"), (180, "3 دقائق"), (300, "5 دقائق")], selected: lan.config.durationSec, accent: pal.broadcastRed) { v in
+                                            var cfg = lan.config; cfg.durationSec = v; lan.updateConfig(cfg)
+                                        }
+
+                                        chipRow(title: "الصحة:", options: [(250, "250"), (500, "500 قياسي"), (750, "750")], selected: lan.config.maxHp, accent: pal.tacticalGreen) { v in
+                                            var cfg = lan.config; cfg.maxHp = v; lan.updateConfig(cfg)
+                                        }
                                     }
                                 }
                             }
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .frame(maxWidth: .infinity)
+
+                        // Right: Connected Players + Team Swap + Start Button
+                        VStack(spacing: 10) {
+                            LWCard(padding: 13) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        TacticalSectionHeader(
+                                            title: "اللاعبون المتصلون (\(lan.players.count)/\(lan.config.maxPlayers))",
+                                            accent: pal.broadcastRed
+                                        )
+                                        Spacer()
+                                        BroadcastTagPill(text: "ARKit 360°", backgroundColor: LWPalette.hudInk, contentColor: LWPalette.tungstenGoldBright)
+                                    }
+
+                                    ScrollView {
+                                        VStack(spacing: 6) {
+                                            ForEach(lan.players) { p in
+                                                HStack(spacing: 8) {
+                                                    Text("#\(p.slotNumber)")
+                                                        .font(LWFont.chakra(11, weight: .bold))
+                                                        .foregroundColor(p.team.color)
+                                                        .frame(width: 32, height: 32)
+                                                        .background(Circle().fill(p.team.color.opacity(0.20)))
+                                                        .overlay(Circle().stroke(p.team.color, lineWidth: 1.2))
+                                                    VStack(alignment: .leading, spacing: 1) {
+                                                        Text(p.isHost ? "\(p.name) (المضيف)" : p.name)
+                                                            .font(LWFont.alexandria(12, weight: .bold))
+                                                            .foregroundColor(pal.studioInk)
+                                                        if lan.config.mode.isTeamMode {
+                                                            Text("فريق \(p.team.labelAr)")
+                                                                .font(LWFont.cairo(10, weight: .bold))
+                                                                .foregroundColor(p.team.color)
+                                                        }
+                                                    }
+                                                    Spacer()
+                                                    if p.id == store.playerId && lan.config.mode.isTeamMode {
+                                                        Button {
+                                                            lan.toggleLocalTeam()
+                                                        } label: {
+                                                            Image(systemName: "arrow.left.arrow.right")
+                                                                .foregroundColor(p.team.color)
+                                                                .frame(width: 48, height: 48)
+                                                        }
+                                                        .accessibilityLabel("تبديل الفريق")
+                                                    }
+                                                }
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 4)
+                                                .background(pal.studioPanel)
+                                                .clipShape(ChamferedRectShape(cut: 7))
+                                            }
+                                        }
+                                    }
+
+                                    if lan.players.count < 2 {
+                                        Text("بانتظار انضمام لاعب واحد على الأقل من جهاز آخر (يمكنك أيضاً بدء التدريب المباشر).")
+                                            .font(LWFont.cairo(10))
+                                            .foregroundColor(pal.tungstenGold)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
+
+                            LWPrimaryButton(
+                                title: "ابدأ المعركة",
+                                subtitle: "\(lan.players.count) / \(lan.config.maxPlayers) لاعب",
+                                icon: "play.fill",
+                                color: pal.broadcastRed
+                            ) {
+                                lan.hostStartMatch()
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, isTablet ? 24 : 14)
+                    .padding(.vertical, 10)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
         }
     }
 
-    private func chipGroup(title: String, options: [Int], selected: Int, label: @escaping (Int) -> String, onPick: @escaping (Int) -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title)
-                .font(LWFont.cairo(10, weight: .bold))
-                .foregroundColor(pal.studioMuted)
-            HStack(spacing: 4) {
-                ForEach(options, id: \.self) { opt in
-                    let active = opt == selected
-                    Button { onPick(opt) } label: {
-                        Text(label(opt))
-                            .font(LWFont.chakra(11, weight: .bold))
-                            .foregroundColor(active ? .white : pal.studioInk)
-                            .frame(maxWidth: .infinity, minHeight: 40)
-                            .background(ChamferedRectShape(cut: 6).fill(active ? pal.alphaBlue : pal.studioPanel))
-                    }
-                    .buttonStyle(.plain)
+    private func copyChip(title: String, value: String, accent: Color) -> some View {
+        Button {
+            UIPasteboard.general.string = value
+            store.showToast("تم نسخ \(title)")
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(LWFont.cairo(10)).foregroundColor(pal.studioMuted)
+                    Text(value).font(LWFont.chakra(15, weight: .bold)).foregroundColor(accent).lineLimit(1)
                 }
+                Spacer()
+                Image(systemName: "doc.on.doc").font(.system(size: 14)).foregroundColor(accent)
+            }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 48)
+            .frame(maxWidth: .infinity)
+            .background(RoundedRectangle(cornerRadius: 10).fill(pal.studioPanel))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(accent.opacity(0.68), lineWidth: 1.2))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func chipRow(title: String, options: [(Int, String)], selected: Int, accent: Color, onPick: @escaping (Int) -> Void) -> some View {
+        HStack(spacing: 5) {
+            Text(title)
+                .font(LWFont.cairo(11, weight: .bold))
+                .foregroundColor(pal.studioMuted)
+                .frame(width: 44, alignment: .leading)
+            ForEach(options, id: \.0) { val, lbl in
+                let active = val == selected
+                Button { onPick(val) } label: {
+                    Text(lbl)
+                        .font(LWFont.cairo(10, weight: .black))
+                        .foregroundColor(active ? LWPalette.broadcastWhite : pal.studioInk)
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .background(ChamferedRectShape(cut: 6).fill(active ? accent : pal.studioPanel))
+                        .overlay(ChamferedRectShape(cut: 6).stroke(pal.studioInk, lineWidth: 1.2))
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -164,137 +224,130 @@ struct JoinLobbyView: View {
     @Environment(\.lwPalette) private var pal
 
     var body: some View {
-        ZStack {
-            LWStudioBackdrop(imageName: "img_arena_bg", opacity: 0.30)
+        GeometryReader { geo in
+            let isTablet = geo.size.width >= 900 && geo.size.height >= 560
+            ZStack {
+                LWStudioBackdrop(imageName: "img_arena_bg", opacity: 0.34)
 
-            VStack(spacing: 10) {
-                LWTopHeader(
-                    title: "الانضمام لغرفة Wi-Fi",
-                    subtitle: "يبحث تلقائياً عن غرف أندرويد وآيفون القريبة",
-                    onBack: {
-                        lan.stopDiscovery()
-                        store.screen = .home
-                    }
-                )
+                VStack(spacing: 0) {
+                    LWTopHeader(
+                        title: lan.isConnectedToHost ? "صالة الانتظار" : "الانضمام لغرفة محلية",
+                        subtitle: "يبحث تلقائياً عن غرف أندرويد وآيفون القريبة",
+                        onBack: {
+                            lan.stopDiscovery()
+                            lan.stopClient()
+                            store.screen = .home
+                        }
+                    )
 
-                HStack(spacing: 12) {
-                    // Discovered Rooms
-                    LWCard(accent: pal.alphaBlue) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("الغرف المكتشفة")
-                                    .font(LWFont.alexandria(14, weight: .heavy))
-                                    .foregroundColor(pal.studioInk)
-                                Spacer()
-                                ProgressView()
-                            }
-
-                            if lan.discoveredRooms.isEmpty {
-                                Spacer()
-                                VStack(spacing: 8) {
-                                    Image(systemName: "wifi.exclamationmark")
-                                        .font(.system(size: 32))
-                                        .foregroundColor(pal.studioMuted)
-                                    Text("جاري البحث عبر UDP 45456...\nتأكد من اتصال الجهازين بنفس الشبكة.")
-                                        .font(LWFont.cairo(12))
-                                        .foregroundColor(pal.studioMuted)
-                                        .multilineTextAlignment(.center)
+                    HStack(spacing: isTablet ? 20 : 12) {
+                        LWCard(accent: pal.tacticalGreen, padding: 14) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    TacticalSectionHeader(title: "البحث التلقائي عن الغرف المحلية", accent: pal.tacticalGreen)
+                                    Spacer()
+                                    ProgressView().tint(pal.tacticalGreen)
                                 }
-                                .frame(maxWidth: .infinity)
-                                Spacer()
-                            } else {
-                                ScrollView {
+
+                                if lan.discoveredRooms.isEmpty {
+                                    Spacer()
                                     VStack(spacing: 8) {
-                                        ForEach(lan.discoveredRooms) { room in
-                                            Button {
-                                                lan.joinRoom(ip: room.hostIp, port: UInt16(room.port), store: store)
-                                            } label: {
-                                                HStack {
-                                                    VStack(alignment: .leading, spacing: 2) {
-                                                        Text("\(room.hostName) • \(room.roomCode)")
-                                                            .font(LWFont.alexandria(13, weight: .bold))
-                                                            .foregroundColor(pal.studioInk)
-                                                        Text("\(room.mode.shortAr) • \(room.hostIp)")
-                                                            .font(LWFont.mono(10))
-                                                            .foregroundColor(pal.studioMuted)
+                                        Image(systemName: "dot.radiowaves.left.and.right")
+                                            .font(.system(size: 32))
+                                            .foregroundColor(pal.tacticalGreen.opacity(0.75))
+                                        Text("جاري البحث عبر UDP 45456...\nتأكد من اتصال الجهازين بنفس شبكة الواي فاي أو نقطة الاتصال.")
+                                            .font(LWFont.cairo(12))
+                                            .foregroundColor(pal.studioMuted)
+                                            .multilineTextAlignment(.center)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    Spacer()
+                                } else {
+                                    ScrollView {
+                                        VStack(spacing: 8) {
+                                            ForEach(lan.discoveredRooms) { room in
+                                                Button {
+                                                    lan.joinRoom(ip: room.hostIp, port: UInt16(room.port), store: store)
+                                                } label: {
+                                                    HStack {
+                                                        VStack(alignment: .leading, spacing: 2) {
+                                                            Text("\(room.hostName) • \(room.roomCode)")
+                                                                .font(LWFont.alexandria(13, weight: .black))
+                                                                .foregroundColor(pal.studioInk)
+                                                            Text("\(room.mode.shortAr) • \(room.hostIp)")
+                                                                .font(LWFont.mono(10))
+                                                                .foregroundColor(pal.studioMuted)
+                                                        }
+                                                        Spacer()
+                                                        Text("\(room.playerCount)/\(room.maxPlayers)")
+                                                            .font(LWFont.chakra(12, weight: .bold))
+                                                            .foregroundColor(pal.tacticalGreen)
                                                     }
-                                                    Spacer()
-                                                    Text("\(room.playerCount)/\(room.maxPlayers)")
-                                                        .font(LWFont.chakra(12, weight: .bold))
-                                                        .foregroundColor(pal.tacticalGreen)
+                                                    .padding(10)
+                                                    .frame(minHeight: 54)
+                                                    .background(pal.studioPanel)
+                                                    .clipShape(ChamferedRectShape(cut: 8))
                                                 }
-                                                .padding(10)
-                                                .frame(minHeight: 54)
-                                                .background(pal.studioPanel)
-                                                .clipShape(ChamferedRectShape(cut: 8))
+                                                .buttonStyle(.plain)
                                             }
-                                            .buttonStyle(.plain)
                                         }
                                     }
                                 }
                             }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
 
-                    // Manual IP Join
-                    LWCard(padding: 14) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("انضمام يدوي عبر IP")
-                                .font(LWFont.alexandria(14, weight: .heavy))
-                                .foregroundColor(pal.studioInk)
+                        LWCard(accent: pal.tungstenGold, padding: 14) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                TacticalSectionHeader(title: "الاتصال المباشر بعنوان الشبكة", accent: pal.tungstenGold)
 
-                            TextField("مثال: 192.168.1.24", text: $manualIp)
-                                .font(LWFont.mono(14))
-                                .keyboardType(.numbersAndPunctuation)
-                                .padding(.horizontal, 12)
-                                .frame(minHeight: 48)
-                                .background(pal.studioPanel)
-                                .clipShape(ChamferedRectShape(cut: 8))
-                                .foregroundColor(pal.studioInk)
+                                TextField("مثال: 192.168.1.24", text: $manualIp)
+                                    .font(LWFont.mono(14))
+                                    .keyboardType(.numbersAndPunctuation)
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 48)
+                                    .background(pal.studioPanel)
+                                    .clipShape(ChamferedRectShape(cut: 8))
+                                    .foregroundColor(pal.studioInk)
 
-                            LWPrimaryButton(
-                                title: "اتصال بالغرفة",
-                                icon: "bolt.horizontal.fill",
-                                color: pal.alphaBlue,
-                                compact: true
-                            ) {
-                                lan.joinRoom(ip: manualIp, store: store)
-                            }
+                                LWPrimaryButton(title: "اتصال الآن", icon: "bolt.horizontal.fill", color: pal.alphaBlue, compact: true) {
+                                    lan.joinRoom(ip: manualIp, store: store)
+                                }
 
-                            if let status = lan.statusMessage {
-                                Text(status)
-                                    .font(LWFont.cairo(11, weight: .semibold))
-                                    .foregroundColor(pal.tungstenGold)
-                            }
+                                if let status = lan.statusMessage {
+                                    Text(status)
+                                        .font(LWFont.cairo(11, weight: .semibold))
+                                        .foregroundColor(pal.tungstenGold)
+                                }
 
-                            if lan.isConnectedToHost {
-                                LWCard(accent: pal.tacticalGreen, padding: 8) {
-                                    HStack {
-                                        Text("متصل بالغرفة: \(lan.roomCode)")
-                                            .font(LWFont.alexandria(12, weight: .bold))
-                                            .foregroundColor(pal.tacticalGreen)
-                                        Spacer()
-                                        if lan.config.mode.isTeamMode {
-                                            Button("تبديل الفريق") { lan.toggleLocalTeam() }
-                                                .font(LWFont.cairo(11, weight: .bold))
+                                if lan.isConnectedToHost {
+                                    LWCard(accent: pal.tacticalGreen, padding: 8) {
+                                        HStack {
+                                            Text("متصل بالغرفة: \(lan.roomCode)")
+                                                .font(LWFont.alexandria(12, weight: .bold))
+                                                .foregroundColor(pal.tacticalGreen)
+                                            Spacer()
+                                            if lan.config.mode.isTeamMode {
+                                                Button("تبديل الفريق") { lan.toggleLocalTeam() }
+                                                    .font(LWFont.cairo(11, weight: .bold))
+                                            }
                                         }
                                     }
                                 }
+                                Spacer(minLength: 0)
                             }
-                            Spacer(minLength: 0)
                         }
+                        .frame(width: isTablet ? 310 : 265)
                     }
-                    .frame(width: 270)
+                    .padding(.horizontal, isTablet ? 24 : 14)
+                    .padding(.vertical, 10)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
         }
     }
 }
 
-// MARK: - 5) LanBattleView (Live ARKit 360° + Handless 3D Blaster + ADS + Inspect)
+// MARK: - 5) LanBattleView (Live ARKit 360° + Tactical Armored Hands + 3D Blaster + ADS + Inspect)
 
 struct LanBattleView: View {
     @ObservedObject var store: GameStore
@@ -314,7 +367,7 @@ struct LanBattleView: View {
 
     var body: some View {
         ZStack {
-            // Live ARKit Camera + Clean Handless 3D Blaster
+            // Live ARKit Camera + First-Person Armored Hands & 3D Blaster
             ArLanBattleView(
                 blaster: store.selectedBlaster,
                 customization: store.customization,
@@ -327,14 +380,12 @@ struct LanBattleView: View {
             )
             .ignoresSafeArea()
 
-            // Reticle (Center-Eye Aligned)
             Circle()
                 .stroke(store.isAds ? Color(hex: 0xF5B700) : Color.white.opacity(0.85), lineWidth: store.isAds ? 2 : 1.4)
                 .frame(width: store.isAds ? 22 : 30, height: store.isAds ? 22 : 30)
                 .overlay(Circle().fill(store.selectedBlaster.bulletColor).frame(width: 5, height: 5))
                 .allowsHitTesting(false)
 
-            // Damage / Flash Overlays
             if store.damageFlashAlpha > 0.01 {
                 Color.red.opacity(store.damageFlashAlpha * 0.42).ignoresSafeArea().allowsHitTesting(false)
             }
@@ -342,9 +393,7 @@ struct LanBattleView: View {
                 Color.white.opacity(store.flashedByEnemyAlpha).ignoresSafeArea().allowsHitTesting(false)
             }
 
-            // Battle HUD
             VStack {
-                // Top Bar: Score, Timer, Leave
                 HStack(spacing: 10) {
                     Button {
                         lan.stopAll()
@@ -385,7 +434,6 @@ struct LanBattleView: View {
 
                     Spacer()
 
-                    // Killfeed
                     VStack(alignment: .trailing, spacing: 3) {
                         ForEach(store.killFeed.prefix(2)) { item in
                             Text(item.text)
@@ -401,7 +449,6 @@ struct LanBattleView: View {
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
 
-                // Enemy Quick Target Chips (Wi-Fi LAN Lock)
                 if !enemyPlayers.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -417,7 +464,7 @@ struct LanBattleView: View {
                                             .foregroundColor(.white)
                                     }
                                     .padding(.horizontal, 10)
-                                    .frame(minHeight: 36)
+                                    .frame(minHeight: 48)
                                     .background(picked ? Color(hex: 0xD31F3C).opacity(0.85) : Color.black.opacity(0.5))
                                     .clipShape(Capsule())
                                 }
@@ -429,12 +476,15 @@ struct LanBattleView: View {
 
                 Spacer()
 
-                // Bottom HUD: HP + PowerUps | ADS/Inspect/Reload/Fire
                 HStack(alignment: .bottom) {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
-                            powerUpButton(type: .flashBang, charges: store.flashCharges, icon: "sun.max.fill")
-                            powerUpButton(type: .cooldown, charges: store.cooldownCharges, icon: "snowflake")
+                            if store.equipFlashBang {
+                                powerUpButton(type: .flashBang, charges: store.flashCharges, icon: "sun.max.fill")
+                            }
+                            if store.equipCooldownDevice {
+                                powerUpButton(type: .cooldown, charges: store.cooldownCharges, icon: "snowflake")
+                            }
                         }
                         HStack(spacing: 10) {
                             let hp = localPlayer?.hp ?? lan.config.maxHp
@@ -464,7 +514,6 @@ struct LanBattleView: View {
                             triggerReload()
                         }
 
-                        // Primary Fire Button
                         Button {
                             fireWeapon()
                         } label: {
@@ -579,7 +628,7 @@ struct LanBattleView: View {
     }
 }
 
-// MARK: - 6) MatchResultView
+// MARK: - 6) MatchResultView (Matches Android MatchResultScreen.kt)
 
 struct MatchResultView: View {
     @ObservedObject var store: GameStore
@@ -588,55 +637,60 @@ struct MatchResultView: View {
 
     var body: some View {
         let res = store.lastMatchResult
-        ZStack {
-            LWStudioBackdrop(imageName: "img_arena_bg", opacity: 0.35)
+        let heroAccent = (res?.victory ?? false) ? pal.tungstenGold : pal.broadcastRed
 
-            HStack(spacing: 16) {
+        ZStack {
+            LWStudioBackdrop(imageName: "img_arena_bg", opacity: 0.36)
+
+            HStack(spacing: 18) {
                 VStack(spacing: 12) {
+                    Spacer()
                     Image(systemName: "trophy.fill")
                         .font(.system(size: 56))
-                        .foregroundColor((res?.victory ?? false) ? pal.tungstenGold : pal.broadcastRed)
+                        .foregroundColor(heroAccent)
                     Text(res?.winningLabelAr ?? "انتهت الجولة")
                         .font(LWFont.alexandria(24, weight: .black))
-                        .foregroundColor(pal.studioInk)
+                        .foregroundColor(heroAccent)
                         .multilineTextAlignment(.center)
                     if let r = res {
-                        Text("+\(r.xpEarned) XP \(r.leveledUp ? "• ارتقاء بالمستوى!" : "")")
-                            .font(LWFont.chakra(14, weight: .bold))
-                            .foregroundColor(pal.tacticalGreen)
+                        Text("+\(r.xpEarned) نقطة خبرة\(r.leveledUp ? " • ارتقاء بالمستوى!" : "")")
+                            .font(LWFont.cairo(13, weight: .bold))
+                            .foregroundColor(pal.studioInk)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(pal.alphaBlue.opacity(0.18)))
+                            .overlay(Capsule().stroke(pal.alphaBlue, lineWidth: 1))
                         if let box = r.lootBoxRarity {
-                            Text("حصلت على صندوق \(box.labelAr)!")
-                                .font(LWFont.cairo(12, weight: .bold))
-                                .foregroundColor(box.color)
+                            BroadcastTagPill(text: "حصلت على صندوق \(box.labelAr)!", backgroundColor: box.color, contentColor: LWPalette.broadcastWhite)
                         }
                     }
+                    Spacer()
                     HStack(spacing: 8) {
                         LWPrimaryButton(title: "الغرفة", icon: "arrow.counterclockwise", color: pal.tacticalGreen, compact: true) {
                             store.screen = lan.isHosting ? .hostLobby : .joinLobby
                         }
-                        LWSecondaryButton(title: "الرئيسية", icon: "house.fill", accent: pal.alphaBlue) {
+                        LWPrimaryButton(title: "الرئيسية", icon: "house.fill", color: pal.alphaBlue, compact: true) {
                             lan.stopAll()
                             store.screen = .home
                         }
                     }
                 }
-                .frame(maxWidth: 300)
+                .frame(maxWidth: 310)
 
-                LWCard(padding: 12) {
+                LWCard(padding: 14) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("جدول النتائج")
-                            .font(LWFont.alexandria(16, weight: .heavy))
-                            .foregroundColor(pal.studioInk)
+                        TacticalSectionHeader(title: "جدول النتائج", accent: heroAccent)
                         ScrollView {
-                            VStack(spacing: 6) {
+                            VStack(spacing: 7) {
                                 ForEach(Array((res?.players ?? lan.players).enumerated()), id: \.element.id) { idx, p in
+                                    let isMe = p.id == store.playerId
                                     HStack {
                                         Text("#\(idx + 1)")
                                             .font(LWFont.chakra(13, weight: .bold))
                                             .foregroundColor(idx == 0 ? pal.tungstenGold : pal.studioMuted)
                                             .frame(width: 28)
-                                        Text(p.name)
-                                            .font(LWFont.alexandria(12, weight: .bold))
+                                        Text(isMe ? "\(p.name) (أنت)" : p.name)
+                                            .font(LWFont.alexandria(13, weight: .bold))
                                             .foregroundColor(pal.studioInk)
                                         Spacer()
                                         Text("\(p.eliminations) إقصاء")
@@ -647,7 +701,7 @@ struct MatchResultView: View {
                                             .foregroundColor(pal.broadcastRed)
                                     }
                                     .padding(10)
-                                    .background(p.id == store.playerId ? pal.alphaBlue.opacity(0.18) : pal.studioPanel)
+                                    .background(isMe ? pal.alphaBlue.opacity(0.18) : pal.studioPanel)
                                     .clipShape(ChamferedRectShape(cut: 7))
                                 }
                             }

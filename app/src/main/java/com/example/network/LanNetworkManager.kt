@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.wifi.WifiManager
 import com.example.data.DiscoveredRoom
 import com.example.data.GameMode
+import com.example.data.LightWarsCatalog
 import com.example.data.MatchConfig
 import com.example.data.PlayerState
 import com.example.data.PowerUpType
@@ -45,6 +46,37 @@ class LanNetworkManager(
         const val TCP_PORT = 45455
         const val UDP_PORT = 45456
         private const val BEACON_MAGIC = "LIGHT_WARS_EXACT_LAN_V2"
+        const val MAX_LINE_LENGTH = 4096
+        private const val MIN_SHOT_INTERVAL_MS = 50L
+        private const val MIN_POWERUP_INTERVAL_MS = 1000L
+
+        fun sanitizePlayerName(raw: String): String {
+            return raw.replace(Regex("[\\n\\r\\t<>]"), "").trim().ifEmpty { "مقاتل" }.take(16)
+        }
+
+        fun sanitizeBlasterId(raw: String): String {
+            return if (raw in LightWarsCatalog.validBlasterIds) raw else "viper"
+        }
+
+        fun readBoundedLine(reader: BufferedReader, maxLen: Int = MAX_LINE_LENGTH): String? {
+            val sb = StringBuilder()
+            while (true) {
+                val ch = reader.read()
+                if (ch == -1) {
+                    return if (sb.isEmpty()) null else sb.toString()
+                }
+                if (ch == '\n'.code) {
+                    if (sb.isNotEmpty() && sb[sb.length - 1] == '\r') {
+                        sb.deleteCharAt(sb.length - 1)
+                    }
+                    return sb.toString()
+                }
+                if (sb.length >= maxLen) {
+                    throw IllegalArgumentException("Socket line exceeded $maxLen bytes")
+                }
+                sb.append(ch.toChar())
+            }
+        }
     }
 
     interface Listener {
@@ -118,7 +150,9 @@ class LanNetworkManager(
     private class ClientConnection(
         val socket: Socket,
         val writer: BufferedWriter,
-        @Volatile var playerId: String? = null
+        @Volatile var playerId: String? = null,
+        @Volatile var lastShotAtMs: Long = 0L,
+        @Volatile var lastPowerUpAtMs: Long = 0L
     ) {
         @Synchronized
         fun sendLine(json: String): Boolean {
@@ -258,11 +292,12 @@ class LanNetworkManager(
 
             try {
                 while (isActive && isHostRunning) {
-                    val line = reader.readLine() ?: break
+                    val line = readBoundedLine(reader) ?: break
+                    if (line.isBlank()) continue
                     val json = JSONObject(line)
                     when (json.optString("type")) {
                         "JOIN" -> {
-                            val id = json.optString("playerId")
+                            val id = json.optString("playerId").trim().take(64)
                             if (id.isNotBlank()) {
                                 val info = currentBeaconInfo
                                 val isReconnect = clientHandlers.containsKey(id)
@@ -282,25 +317,33 @@ class LanNetworkManager(
                                 conn.playerId = id
                                 clientHandlers.remove(tempKey)
                                 clientHandlers[id] = conn
+                                val cleanName = sanitizePlayerName(json.optString("name", "مقاتل"))
+                                val cleanRank = json.optInt("rank", 1).coerceIn(1, 9999)
+                                val cleanBlaster = sanitizeBlasterId(json.optString("blasterId", "viper"))
+                                val cleanColor = json.optLong("laserColorHex", 0xFFFF2A6D)
                                 scope.launch(Dispatchers.Main) {
                                     listener.onHostReceiveClientJoin(
                                         clientId = id,
-                                        name = json.optString("name", "مقاتل"),
-                                        rank = json.optInt("rank", 1),
-                                        blasterId = json.optString("blasterId", "viper"),
-                                        laserColorHex = json.optLong("laserColorHex", 0xFFFF2A6D)
+                                        name = cleanName,
+                                        rank = cleanRank,
+                                        blasterId = cleanBlaster,
+                                        laserColorHex = cleanColor
                                     )
                                 }
                             }
                         }
                         "SHOT" -> {
-                            val id = conn.playerId ?: json.optString("shooterId")
-                            val targetId = json.optString("targetId").takeIf { it.isNotBlank() }
-                            val damage = json.optInt("damage", 20).coerceIn(5, 260)
+                            val id = conn.playerId ?: continue
+                            val now = System.currentTimeMillis()
+                            if (now - conn.lastShotAtMs < MIN_SHOT_INTERVAL_MS) continue
+                            conn.lastShotAtMs = now
+                            val targetId = json.optString("targetId").trim().take(64).takeIf { it.isNotBlank() }
+                            val damage = json.optInt("damage", 20).coerceIn(5, 360)
                             val colorHex = json.optLong("colorHex", 0xFF00F0FF)
                             val coverClear = json.optBoolean("coverClear", false)
                             val sightLocked = json.optBoolean("sightLocked", false)
-                            val visibilityScore = json.optDouble("visibilityScore", 0.0).toFloat()
+                            val rawVis = json.optDouble("visibilityScore", 0.0).toFloat()
+                            val visibilityScore = if (rawVis.isFinite()) rawVis.coerceIn(0f, 1f) else 0f
                             scope.launch(Dispatchers.Main) {
                                 listener.onHostReceiveClientShot(
                                     shooterId = id,
@@ -314,7 +357,10 @@ class LanNetworkManager(
                             }
                         }
                         "POWERUP" -> {
-                            val id = conn.playerId ?: json.optString("senderId")
+                            val id = conn.playerId ?: continue
+                            val now = System.currentTimeMillis()
+                            if (now - conn.lastPowerUpAtMs < MIN_POWERUP_INTERVAL_MS) continue
+                            conn.lastPowerUpAtMs = now
                             val powerUp = PowerUpType.entries.find { it.name == json.optString("powerUp") }
                             if (powerUp != null) {
                                 scope.launch(Dispatchers.Main) {
@@ -330,28 +376,34 @@ class LanNetworkManager(
                         }
                         "LOADOUT" -> {
                             val id = conn.playerId ?: continue
+                            val cleanBlaster = sanitizeBlasterId(json.optString("blasterId", "viper"))
+                            val cleanColor = json.optLong("laserColorHex", 0xFF00F0FF)
                             scope.launch(Dispatchers.Main) {
                                 listener.onHostReceiveClientLoadoutUpdate(
                                     id,
-                                    json.optString("blasterId", "viper"),
-                                    json.optLong("laserColorHex", 0xFF00F0FF)
+                                    cleanBlaster,
+                                    cleanColor
                                 )
                             }
                         }
                         "POSE" -> {
                             val id = conn.playerId ?: continue
-                            val px = json.optDouble("x", 0.0).toFloat()
-                            val py = json.optDouble("y", 0.0).toFloat()
-                            val pz = json.optDouble("z", 0.0).toFloat()
-                            val hdg = json.optDouble("headingDeg", 0.0).toFloat()
-                            val mode = json.optString("trackingMode", "")
+                            val pxRaw = json.optDouble("x", 0.0).toFloat()
+                            val pyRaw = json.optDouble("y", 0.0).toFloat()
+                            val pzRaw = json.optDouble("z", 0.0).toFloat()
+                            val hdgRaw = json.optDouble("headingDeg", 0.0).toFloat()
+                            val px = if (pxRaw.isFinite()) pxRaw.coerceIn(-50f, 50f) else 0f
+                            val py = if (pyRaw.isFinite()) pyRaw.coerceIn(-50f, 50f) else 0f
+                            val pz = if (pzRaw.isFinite()) pzRaw.coerceIn(-50f, 50f) else 0f
+                            val hdg = if (hdgRaw.isFinite()) ((hdgRaw % 360f) + 360f) % 360f else 0f
+                            val mode = json.optString("trackingMode", "").take(32)
                             scope.launch(Dispatchers.Main) {
                                 listener.onHostReceiveClientPose(id, px, py, pz, hdg, mode)
                             }
                         }
                         "OUTFIT_SIG" -> {
                             val id = conn.playerId ?: continue
-                            val sig = json.optString("sig", "")
+                            val sig = json.optString("sig", "").take(256)
                             if (sig.isNotBlank()) {
                                 scope.launch(Dispatchers.Main) {
                                     listener.onHostReceiveClientOutfitSig(id, sig)
@@ -567,7 +619,8 @@ class LanNetworkManager(
                 }
 
                 while (isActive) {
-                    val line = reader.readLine() ?: break
+                    val line = readBoundedLine(reader, MAX_LINE_LENGTH * 8) ?: break
+                    if (line.isBlank()) continue
                     val json = JSONObject(line)
                     when (json.optString("type")) {
                         "ERROR" -> {
@@ -603,49 +656,49 @@ class LanNetworkManager(
     }
 
     private fun parseAndDispatchState(json: JSONObject) {
-        val roomCode = json.optString("roomCode", "----")
-        val hostName = json.optString("hostName", "HOST")
-        val timeRem = json.optInt("timeRemainingSec", 180)
+        val roomCode = json.optString("roomCode", "----").take(8)
+        val hostName = sanitizePlayerName(json.optString("hostName", "HOST"))
+        val timeRem = json.optInt("timeRemainingSec", 180).coerceIn(0, 3600)
         val matchActive = json.optBoolean("matchActive", false)
         val cfgObj = json.optJSONObject("config")
         val config = if (cfgObj != null) {
             MatchConfig(
                 mode = GameMode.entries.find { it.name == cfgObj.optString("mode") } ?: GameMode.TEAMS,
-                durationSec = cfgObj.optInt("durationSec", 180),
-                maxHp = cfgObj.optInt("maxHp", 100),
+                durationSec = cfgObj.optInt("durationSec", 180).coerceIn(30, 1200),
+                maxHp = cfgObj.optInt("maxHp", 100).coerceIn(50, 2000),
                 friendlyFire = cfgObj.optBoolean("friendlyFire", false),
-                respawnSec = cfgObj.optInt("respawnSec", 4)
+                respawnSec = cfgObj.optInt("respawnSec", 4).coerceIn(1, 30)
             )
         } else MatchConfig()
 
         val playersList = mutableListOf<PlayerState>()
         val arr = json.optJSONArray("players") ?: JSONArray()
-        for (i in 0 until arr.length()) {
+        for (i in 0 until arr.length().coerceAtMost(12)) {
             val o = arr.getJSONObject(i)
             playersList.add(
                 PlayerState(
-                    id = o.optString("id"),
-                    name = o.optString("name"),
-                    rank = o.optInt("rank", 1),
+                    id = o.optString("id").take(64),
+                    name = sanitizePlayerName(o.optString("name", "مقاتل")),
+                    rank = o.optInt("rank", 1).coerceIn(1, 9999),
                     team = Team.entries.find { it.name == o.optString("team") } ?: Team.NONE,
-                    hp = o.optInt("hp", 100),
-                    maxHp = o.optInt("maxHp", 100),
-                    score = o.optInt("score", 0),
-                    eliminations = o.optInt("eliminations", 0),
-                    deaths = o.optInt("deaths", 0),
+                    hp = o.optInt("hp", 100).coerceIn(0, 2000),
+                    maxHp = o.optInt("maxHp", 100).coerceIn(50, 2000),
+                    score = o.optInt("score", 0).coerceAtLeast(0),
+                    eliminations = o.optInt("eliminations", 0).coerceAtLeast(0),
+                    deaths = o.optInt("deaths", 0).coerceAtLeast(0),
                     isHost = o.optBoolean("isHost", false),
                     isEliminated = o.optBoolean("isEliminated", false),
-                    respawnRemainingSec = o.optInt("respawnRemainingSec", 0),
+                    respawnRemainingSec = o.optInt("respawnRemainingSec", 0).coerceIn(0, 60),
                     isFlashed = o.optBoolean("isFlashed", false),
-                    blasterId = o.optString("blasterId", "viper"),
+                    blasterId = sanitizeBlasterId(o.optString("blasterId", "viper")),
                     laserColorHex = o.optLong("laserColorHex", 0xFF00F0FF),
-                    slotNumber = o.optInt("slotNumber", i + 1),
-                    outfitSigCompact = o.optString("outfitSigCompact", ""),
+                    slotNumber = o.optInt("slotNumber", i + 1).coerceIn(1, 12),
+                    outfitSigCompact = o.optString("outfitSigCompact", "").take(256),
                     poseX = o.optDouble("poseX", 0.0).toFloat(),
                     poseY = o.optDouble("poseY", 0.0).toFloat(),
                     poseZ = o.optDouble("poseZ", 0.0).toFloat(),
                     headingDeg = o.optDouble("headingDeg", 0.0).toFloat(),
-                    trackingModeName = o.optString("trackingModeName", "")
+                    trackingModeName = o.optString("trackingModeName", "").take(32)
                 )
             )
         }

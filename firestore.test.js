@@ -55,7 +55,8 @@ test("public_leaderboard: guest can read, cannot write", async () => {
   );
 
   await assertSucceeds(guestDb.doc(`public_leaderboard/${ALICE}`).get());
-  await assertSucceeds(guestDb.collection("public_leaderboard").get());
+  await assertSucceeds(guestDb.collection("public_leaderboard").limit(50).get());
+  await assertFails(guestDb.collection("public_leaderboard").get());
 
   await assertFails(
     guestDb.doc(`public_leaderboard/guest_fake`).set({
@@ -118,6 +119,7 @@ test("users profile and friends: strict owner isolation", async () => {
       eliminations: 20,
       unlockedBlastersCount: 5,
       tagCardId: "card_broadcast",
+      photoUrl: "https://lh3.googleusercontent.com/a/avatar",
       createdAt: nowPast(),
       updatedAt: nowPast(),
     })
@@ -129,7 +131,7 @@ test("users profile and friends: strict owner isolation", async () => {
     aliceDb.doc(`users/${ALICE}/friends/${BOB}`).set({
       friendUid: BOB,
       displayName: "خالد",
-      friendCode: "XY98ZW",
+      friendCode: "PUBLIC",
       level: 3,
       wins: 2,
       createdAt: nowPast(),
@@ -160,6 +162,40 @@ test("friend_codes: lookup allowed for signed-in users, list denied, unauth deni
   await assertFails(bobDb.collection("friend_codes").get());
   await assertFails(
     bobDb.doc("friend_codes/AB12CD").update({ wins: 999 })
+  );
+});
+
+test("input validation: reject HTML/control chars in displayName and non-https photoUrl", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE).firestore();
+  await assertFails(
+    aliceDb.doc(`public_leaderboard/${ALICE}`).set({
+      userId: ALICE,
+      displayName: "<script>alert(1)</script>",
+      level: 1,
+      xp: 0,
+      wins: 0,
+      eliminations: 0,
+      tagCardId: "card_broadcast",
+      createdAt: nowPast(),
+      updatedAt: nowPast(),
+    })
+  );
+
+  await assertFails(
+    aliceDb.doc(`users/${ALICE}`).set({
+      userId: ALICE,
+      displayName: "بشار",
+      friendCode: "AB12CD",
+      level: 1,
+      xp: 0,
+      wins: 0,
+      eliminations: 0,
+      unlockedBlastersCount: 2,
+      tagCardId: "card_broadcast",
+      photoUrl: "javascript:alert(1)",
+      createdAt: nowPast(),
+      updatedAt: nowPast(),
+    })
   );
 });
 

@@ -606,6 +606,7 @@ struct FriendItem: Identifiable, Codable, Equatable {
 struct LeaderboardEntry: Identifiable, Codable, Equatable {
     var id: String
     var name: String
+    var rank: Int = 1
     var level: Int
     var xp: Int
     var wins: Int
@@ -641,9 +642,12 @@ final class GameStore: ObservableObject {
 
     @Published var friends: [FriendItem] = []
     @Published var leaderboard: [LeaderboardEntry] = []
+    @Published var globalLeaderboard: [LeaderboardEntry] = []
+    @Published var globalLeaderboardLoading: Bool = false
+    @Published var globalLeaderboardError: String? = nil
 
     // Settings
-    @Published var isDarkMode: Bool = false
+    @Published var isDarkMode: Bool = true
     @Published var soundEnabled: Bool = true
     @Published var hapticsEnabled: Bool = true
     @Published var cameraEnabled: Bool = true
@@ -658,6 +662,8 @@ final class GameStore: ObservableObject {
     @Published var isOverheated: Bool = false
     @Published var flashCharges: Int = 2
     @Published var cooldownCharges: Int = 2
+    @Published var equipFlashBang: Bool = true
+    @Published var equipCooldownDevice: Bool = true
     @Published var isAds: Bool = false
     @Published var inspectActive: Bool = false
     @Published var damageFlashAlpha: Double = 0
@@ -672,6 +678,12 @@ final class GameStore: ObservableObject {
 
     var baseBlaster: BlasterItem { LightWarsCatalog.blaster(id: selectedBlasterId) }
     var selectedBlaster: BlasterItem { GunsmithCatalog.apply(customization, to: baseBlaster) }
+    var activeFinish: GunsmithItem? { GunsmithCatalog.item(id: customization.finishId) }
+    var activeBeam: GunsmithItem? { GunsmithCatalog.item(id: customization.beamId) }
+    var activeCharm: GunsmithItem? { GunsmithCatalog.item(id: customization.charmId) }
+    var activeTagCard: GunsmithItem? { GunsmithCatalog.item(id: customization.tagCardId) }
+    var isGoogleSignedIn: Bool { !isGuest && authEmail != nil }
+    var localRank: Int { leaderboard.first(where: { $0.isLocal })?.rank ?? 1 }
     var xpForNextLevel: Int { 150 + (level - 1) * 100 }
     var xpProgress: Double { min(1, max(0, Double(xp) / Double(max(1, xpForNextLevel)))) }
     var claimableSeasonCount: Int { SeasonPassCatalog.claimableCount(level: level, claimed: claimedSeasonTiers) }
@@ -688,6 +700,7 @@ final class GameStore: ObservableObject {
         load()
         ammoInMag = selectedBlaster.magazineSize
         syncLocalLeaderboard()
+        fetchGlobalLeaderboard()
     }
 
     func load() {
@@ -727,12 +740,14 @@ final class GameStore: ObservableObject {
         if let data = defaults.data(forKey: "lp_friends"), let f = try? JSONDecoder().decode([FriendItem].self, from: data) {
             friends = f
         }
-        isDarkMode = defaults.bool(forKey: "lp_dark_mode")
+        isDarkMode = defaults.object(forKey: "lp_dark_mode") as? Bool ?? true
         soundEnabled = defaults.object(forKey: "lp_sound") as? Bool ?? true
         hapticsEnabled = defaults.object(forKey: "lp_haptics") as? Bool ?? true
         cameraEnabled = defaults.object(forKey: "lp_camera") as? Bool ?? true
         gyroAimEnabled = defaults.object(forKey: "lp_gyro") as? Bool ?? true
         lowPowerMode = defaults.bool(forKey: "lp_low_power")
+        equipFlashBang = defaults.object(forKey: "lp_eq_flash") as? Bool ?? true
+        equipCooldownDevice = defaults.object(forKey: "lp_eq_cool") as? Bool ?? true
         let lastDaily = defaults.double(forKey: "lp_last_daily")
         dailyLoginAvailable = Date().timeIntervalSince1970 - lastDaily > 86400
     }
@@ -760,15 +775,51 @@ final class GameStore: ObservableObject {
         defaults.set(cameraEnabled, forKey: "lp_camera")
         defaults.set(gyroAimEnabled, forKey: "lp_gyro")
         defaults.set(lowPowerMode, forKey: "lp_low_power")
+        defaults.set(equipFlashBang, forKey: "lp_eq_flash")
+        defaults.set(equipCooldownDevice, forKey: "lp_eq_cool")
         syncLocalLeaderboard()
+    }
+
+    func sanitizePlayerName(_ raw: String) -> String {
+        let cleaned = raw
+            .replacingOccurrences(of: "\n", with: "")
+            .replacingOccurrences(of: "\r", with: "")
+            .replacingOccurrences(of: "\t", with: "")
+            .replacingOccurrences(of: "<", with: "")
+            .replacingOccurrences(of: ">", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "مقاتل" : String(cleaned.prefix(16))
     }
 
     func completeAuthAsGuest(name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { playerName = String(trimmed.prefix(18)) }
+        if !trimmed.isEmpty { playerName = sanitizePlayerName(trimmed) }
         isGuest = true
+        authEmail = nil
         hasCompletedAuthChoice = true
         save()
+        fetchGlobalLeaderboard()
+    }
+
+    func fetchGlobalLeaderboard() {
+        globalLeaderboardLoading = true
+        globalLeaderboardError = nil
+        let uid = playerId
+        Task {
+            do {
+                let entries = try await FirebaseRestService.shared.fetchGlobalLeaderboard(localUserId: uid, limit: 50)
+                await MainActor.run {
+                    self.globalLeaderboard = entries
+                    self.globalLeaderboardLoading = false
+                    self.globalLeaderboardError = nil
+                }
+            } catch {
+                await MainActor.run {
+                    self.globalLeaderboardLoading = false
+                    self.globalLeaderboardError = "تعذر تحميل قائمة المتصدرين العالمية (تحقق من الاتصال بالإنترنت)"
+                }
+            }
+        }
     }
 
     func selectBlaster(_ id: String) {
@@ -865,7 +916,7 @@ final class GameStore: ObservableObject {
     }
 
     func addFriend(code: String, name: String) {
-        let clean = code.uppercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let clean = code.uppercased().filter { $0.isLetter || $0.isNumber }.trimmingCharacters(in: .whitespacesAndNewlines)
         guard clean.count >= 4, clean != myFriendCode else {
             showToast("أدخل كود صديق صحيح")
             return
@@ -874,8 +925,8 @@ final class GameStore: ObservableObject {
             showToast("الصديق مضاف مسبقاً")
             return
         }
-        let nm = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        friends.append(FriendItem(displayName: nm.isEmpty ? "لاعب \(clean.prefix(3))" : nm, friendCode: clean, level: max(1, Int.random(in: 1...8)), wins: Int.random(in: 0...15)))
+        let nm = sanitizePlayerName(name)
+        friends.append(FriendItem(displayName: nm == "مقاتل" ? "لاعب \(clean.prefix(3))" : nm, friendCode: clean, level: 1, wins: 0))
         save()
         showToast("تمت إضافة الصديق!")
     }
@@ -892,6 +943,9 @@ final class GameStore: ObservableObject {
             LeaderboardEntry(id: "f_\(idx)_\(f.friendCode)", name: f.displayName, level: f.level, xp: f.level * 140, wins: f.wins, eliminations: f.wins * 4)
         }
         leaderboard.sort { $0.xp > $1.xp }
+        for i in leaderboard.indices {
+            leaderboard[i].rank = i + 1
+        }
     }
 
     func pushKillFeed(_ text: String, color: Color = Color(hex: 0xF5B700)) {

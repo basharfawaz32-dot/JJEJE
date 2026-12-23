@@ -168,7 +168,8 @@ struct ArLanBattleView: UIViewRepresentable {
             let rig = Scene3DBuilders.buildWeapon(
                 blaster: parent.blaster,
                 customization: parent.customization,
-                forPreview: false
+                forPreview: false,
+                showHands: true
             )
             weaponAnchor.addChildNode(rig.root)
             weaponRig = rig
@@ -188,6 +189,7 @@ struct ArLanBattleView: UIViewRepresentable {
             inspectTarget = enabled
             guard let rig = weaponRig else { return }
             rig.root.removeAction(forKey: "inspect_spin")
+            rig.handsRoot.runAction(SCNAction.fadeOpacity(to: enabled ? 0.0 : 1.0, duration: 0.2))
             if enabled {
                 let lift = SCNAction.move(to: SCNVector3(Float(0), Float(-0.04), Float(-0.56)), duration: 0.25)
                 let spin = SCNAction.repeatForever(SCNAction.rotateBy(x: 0, y: CGFloat.pi * 2, z: 0, duration: 4.2))

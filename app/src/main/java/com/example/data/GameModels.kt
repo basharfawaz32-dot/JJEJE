@@ -561,7 +561,7 @@ data class GameUiState(
     val hapticsEnabled: Boolean = true,
     val cameraEnabled: Boolean = true,
     val gyroAimEnabled: Boolean = true,
-    val darkModeEnabled: Boolean = false,
+    val darkModeEnabled: Boolean = true,
     val lowPowerMode: Boolean = false,
     val isLowEndDevice: Boolean = false,
     val pulseTestActive: Boolean = false,

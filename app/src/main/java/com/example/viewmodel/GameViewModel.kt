@@ -52,6 +52,8 @@ import com.example.tracking.TrackingMode
 import com.example.ui.components.RETICLE_CENTER_X
 import com.example.ui.components.RETICLE_CENTER_Y
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -1002,6 +1004,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         visibilityScore: Float = 1f
     ) {
         val s = _uiState.value
+        if (!s.isHosting || s.screen != GameScreen.LAN_BATTLE) return
         if (targetId == null || shooterId == targetId) return
         // تحقق السيرفر المضيف الصارم: منع اختراق الجدران ومنع إصابة أشخاص غير لاعبين أو بدون قفل واضح
         if (!coverClear || !sightLocked || visibilityScore < 0.45f) return
@@ -1011,7 +1014,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         if (shooter.isEliminated || victim.isEliminated) return
         if (s.matchConfig.mode.isTeamMode && shooter.team == victim.team) return
 
-        val newHp = (victim.hp - damage).coerceAtLeast(0)
+        val shooterBaseDmg = LightWarsCatalog.blasterById(shooter.blasterId).damage
+        val maxAllowedDmg = (shooterBaseDmg * 2).coerceAtMost(360)
+        val clampedDamage = damage.coerceIn(5, maxAllowedDmg)
+
+        val newHp = (victim.hp - clampedDamage).coerceAtLeast(0)
         val killed = newHp <= 0
         val updatedPlayers = s.lanPlayers.map { p ->
             when (p.id) {
@@ -1036,7 +1043,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
                 put("shooterName", shooter.name)
                 put("targetId", targetId)
                 put("targetName", victim.name)
-                put("damage", damage)
+                put("damage", clampedDamage)
                 put("colorHex", colorHex)
             }
         )
@@ -1846,7 +1853,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
     // ========================== الحساب السحابي (قوقل / الضيف / المتصدرون / الأصدقاء) ==========================
 
     fun continueAsGuest(chosenName: String) {
-        val clean = chosenName.trim().ifEmpty { "ضيف-${prefs.playerId.take(3).uppercase()}" }.take(16)
+        val clean = chosenName.replace(Regex("[\\n\\r\\t<>]"), "").trim()
+            .ifEmpty { "ضيف-${prefs.playerId.take(3).uppercase()}" }.take(16)
         prefs.playerName = clean
         prefs.hasCompletedAuthChoice = true
         val board = prefs.getLeaderboardEntries()
@@ -1903,14 +1911,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
 
     fun signOutGoogle(context: Context) {
         viewModelScope.launch {
-            GoogleAuthHelper.signOut(context)
             friendsJob?.cancel()
+            GoogleAuthHelper.signOut(context)
             _uiState.update {
                 it.copy(
                     isGoogleSignedIn = false,
                     authEmail = null,
                     authPhotoUrl = null,
-                    friends = emptyList()
+                    friends = emptyList(),
+                    friendsLoading = false
                 )
             }
             showToast("تم تسجيل الخروج — تم التحويل لوضع الضيف المحلي")
@@ -1974,6 +1983,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
             _uiState.update { it.copy(globalLeaderboardLoading = true, globalLeaderboardError = null) }
             repo.observeGlobalLeaderboard(localUserId = myUid)
                 .catch { e ->
+                    if (e is CancellationException && e !is FirebaseFirestoreException) throw e
                     _uiState.update {
                         it.copy(
                             globalLeaderboardLoading = false,
@@ -2028,7 +2038,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         friendsJob = viewModelScope.launch {
             _uiState.update { it.copy(friendsLoading = true) }
             repo.observeFriends()
-                .catch {
+                .catch { e ->
+                    if (e is CancellationException && e !is FirebaseFirestoreException) throw e
                     _uiState.update { it.copy(friendsLoading = false) }
                 }
                 .collect { records ->

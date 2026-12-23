@@ -1,361 +1,607 @@
 import SwiftUI
 
-// MARK: - 1) AuthView (Matching Android Google 4-Color Logo + Guest Flow)
+// MARK: - 1) AuthView (Exact 2-Column Match to Android AuthScreen.kt + Honest Apple/Google Info)
 
 struct AuthView: View {
     @ObservedObject var store: GameStore
     @State private var guestName: String = ""
+    @State private var cloudAuthAlertTitle: String = ""
+    @State private var cloudAuthAlertMessage: String = ""
+    @State private var showCloudAuthAlert: Bool = false
     @Environment(\.lwPalette) private var pal
 
     var body: some View {
-        ZStack {
-            LWStudioBackdrop(imageName: "img_studio_lobby_bg", opacity: 0.42)
+        GeometryReader { geo in
+            let isTablet = geo.size.width >= 900 && geo.size.height >= 560
+            ZStack {
+                LWStudioBackdrop(imageName: "img_studio_lobby_bg", opacity: 0.72)
 
-            HStack(spacing: 24) {
-                // Brand Showcase Column
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack(spacing: 12) {
-                        Image("ic_pulse_logo")
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: 64, height: 64)
-                            .clipShape(ChamferedRectShape(cut: 12))
-                            .overlay(ChamferedRectShape(cut: 12).stroke(pal.broadcastRed, lineWidth: 2))
+                HStack(spacing: isTablet ? 32 : 16) {
+                    // Right Side (RTL): Brand Identity & Feature List
+                    ScrollView(showsIndicators: false) {
+                        VStack(alignment: .leading, spacing: isTablet ? 16 : 10) {
+                            HStack(spacing: 14) {
+                                let logoShape = ChamferedRectShape(cut: 13)
+                                Image("ic_pulse_logo")
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: isTablet ? 76 : 56, height: isTablet ? 76 : 56)
+                                    .background(Color(hex: 0x101318))
+                                    .clipShape(logoShape)
+                                    .overlay(logoShape.stroke(pal.broadcastRed, lineWidth: 1.8))
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("نبض الليزر")
-                                .font(LWFont.alexandria(26, weight: .black))
-                                .foregroundColor(pal.studioInk)
-                            Text("LIGHT WARS • v4.0.0")
-                                .font(LWFont.chakra(12, weight: .bold))
-                                .foregroundColor(pal.broadcastRed)
-                        }
-                    }
-
-                    Text("قتال AR جماعي مباشر عبر شبكة Wi-Fi المحلية بين آيفون وأندرويد بدون إنترنت — مع سلاح ثلاثي الأبعاد نظيف ومواصفات البث الاحترافي.")
-                        .font(LWFont.cairo(13, weight: .semibold))
-                        .foregroundColor(pal.studioMuted)
-                        .lineSpacing(4)
-
-                    HStack(spacing: 8) {
-                        featureChip(icon: "wifi", text: "لعب مشترك أندرويد وآيفون")
-                        featureChip(icon: "cube.transparent", text: "سلاح 3D بدون يد")
-                    }
-
-                    Text("تطوير: بشار فواز الهذلي")
-                        .font(LWFont.cairo(11, weight: .bold))
-                        .foregroundColor(pal.tungstenGold)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-                // Sign-In / Guest Card
-                LWCard(accent: pal.broadcastRed, padding: 18) {
-                    VStack(spacing: 12) {
-                        Text("ابدأ المعركة")
-                            .font(LWFont.alexandria(19, weight: .heavy))
-                            .foregroundColor(pal.studioInk)
-
-                        TextField("اكتب اسم المقاتل", text: $guestName)
-                            .font(LWFont.cairo(14, weight: .semibold))
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 48)
-                            .background(pal.studioPanel)
-                            .clipShape(ChamferedRectShape(cut: 8))
-                            .overlay(ChamferedRectShape(cut: 8).stroke(pal.studioBorder, lineWidth: 1))
-                            .foregroundColor(pal.studioInk)
-
-                        Button {
-                            let chosen = guestName.trimmingCharacters(in: .whitespacesAndNewlines)
-                            store.playerName = chosen.isEmpty ? store.playerName : String(chosen.prefix(18))
-                            store.isGuest = false
-                            store.authEmail = "حساب محلي جاهز للمزامنة لاحقاً"
-                            store.hasCompletedAuthChoice = true
-                            store.save()
-                            store.showToast("تم حفظ ملف اللاعب — يمكنك ربط Google لاحقاً")
-                        } label: {
-                            HStack(spacing: 10) {
-                                GoogleLogoView(size: 20)
-                                Text("متابعة بحساب Google")
-                                    .font(LWFont.alexandria(13, weight: .bold))
-                                    .foregroundColor(Color(hex: 0x14171D))
-                                Spacer()
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(LWBrand.appNameAr)
+                                        .font(LWFont.alexandria(isTablet ? 34 : 25, weight: .black))
+                                        .foregroundColor(pal.studioInk)
+                                    HStack(spacing: 8) {
+                                        BroadcastTagPill(text: "الإصدار الرسمي", backgroundColor: pal.broadcastRed, contentColor: LWPalette.broadcastWhite)
+                                        Text("v\(LWBrand.versionName)")
+                                            .font(LWFont.barlow(14, weight: .black))
+                                            .foregroundColor(pal.studioMuted)
+                                    }
+                                }
                             }
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 48)
-                            .background(Color.white)
-                            .clipShape(ChamferedRectShape(cut: 8))
-                            .overlay(ChamferedRectShape(cut: 8).stroke(Color(hex: 0xD0D5DD), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
 
-                        LWPrimaryButton(
-                            title: "دخول مباشر كضيف",
-                            subtitle: "حفظ التقدم والأسلحة محلياً على جهازك",
-                            icon: "person.fill.checkmark",
-                            color: pal.broadcastRed,
-                            compact: true
-                        ) {
-                            store.completeAuthAsGuest(name: guestName)
-                        }
+                            Text("احفظ تقدمك وأضف أصدقاءك أو ابدأ كضيف فوراً")
+                                .font(LWFont.alexandria(isTablet ? 18 : 14, weight: .black))
+                                .foregroundColor(pal.studioInk)
 
-                        Text("اللعب الجماعي عبر Wi-Fi يعمل فوراً بدون تسجيل دخول أو إنترنت.")
-                            .font(LWFont.cairo(10))
-                            .foregroundColor(pal.studioMuted)
-                            .multilineTextAlignment(.center)
+                            Text("اللعب داخل الغرفة يبقى 100% محلياً عبر الواي فاي ونقطة الاتصال بدون إنترنت — السحابة مخصصة لقائمة المتصدرين وحفظ الحساب.")
+                                .font(LWFont.cairo(isTablet ? 13 : 11))
+                                .foregroundColor(pal.studioMuted)
+                                .lineSpacing(3)
+
+                            VStack(alignment: .leading, spacing: 6) {
+                                featureLine(icon: "wifi.router.fill", text: "مباريات محلية حتى 8 لاعبين + طور 2 ضد 2 و3 ضد 3 (أندرويد وآيفون)", tint: pal.tacticalGreen)
+                                featureLine(icon: "chart.bar.fill", text: "قائمة متصدرين حقيقية متصلة بالسيرفر للضيوف أيضاً", tint: pal.tungstenGold)
+                                featureLine(icon: "hand.raised.fill", text: "سلاح 3D بتفاصيل اليد القتالية مثل اللعبة الأصلية", tint: pal.alphaBlue)
+                                featureLine(icon: "moon.stars.fill", text: "الوضع الداكن الافتراضي مع تبديل فوري للمشرق", tint: pal.broadcastRed)
+                            }
+
+                            DeveloperCreditBadge(compact: false)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .frame(maxWidth: .infinity)
+
+                    // Left Side (RTL): Sign-In / Guest Card
+                    let cardShape = ChamferedRectShape(cut: 18)
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: isTablet ? 12 : 9) {
+                            Text("اختر طريقة الدخول")
+                                .font(LWFont.alexandria(isTablet ? 19 : 16, weight: .black))
+                                .foregroundColor(pal.studioInk)
+
+                            // Apple Sign-In Button (Honest Capability Notice for Unsigned IPA)
+                            Button {
+                                cloudAuthAlertTitle = "تسجيل الدخول عبر Apple (iCloud)"
+                                cloudAuthAlertMessage = "تتطلب ميزة Sign in with Apple توقيعاً رسمياً بحساب Apple Developer المدفوع لتضمين صلاحية التطبيق (Entitlement). هذه النسخة مبنية بصيغة IPA غير موقّعة عبر GitHub، لذا يمكنك اللعب كضيف ومتابعة المتصدرين العالميين مباشرة، أو الربط من نسخة أندرويد الرسمية."
+                                showCloudAuthAlert = true
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "apple.logo")
+                                        .font(.system(size: 18, weight: .bold))
+                                        .foregroundColor(.white)
+                                    Text("المتابعة باستخدام Apple (iCloud)")
+                                        .font(LWFont.alexandria(13, weight: .bold))
+                                        .foregroundColor(.white)
+                                    Spacer()
+                                    Text("غير متاح بلا توقيع")
+                                        .font(LWFont.cairo(9, weight: .bold))
+                                        .foregroundColor(.white.opacity(0.72))
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 48)
+                                .background(Color.black)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(pal.studioBorder, lineWidth: 1))
+                            }
+                            .buttonStyle(.plain)
+
+                            // Google Sign-In Button (Honest Capability Notice for Unsigned IPA)
+                            Button {
+                                cloudAuthAlertTitle = "تسجيل الدخول عبر Google"
+                                cloudAuthAlertMessage = "يتطلب تسجيل دخول Google الفعلي على iOS ربط معرف عميل OAuth مخصص للآيفون مع شهادة توزيع مسجلة. لتجنب أي اتصال غير آمن، لا نخزن حساباً وهمياً؛ ويمكنك رؤية قائمة المتصدرين الحقيقية من السيرفر واللعب مع أجهزة الأندرويد عبر Wi-Fi فوراً كضيف."
+                                showCloudAuthAlert = true
+                            } label: {
+                                HStack(spacing: 10) {
+                                    GoogleLogoView(size: 20)
+                                    Text("تسجيل الدخول عبر قوقل")
+                                        .font(LWFont.alexandria(13, weight: .bold))
+                                        .foregroundColor(Color(hex: 0x1F1F1F))
+                                    Spacer()
+                                    Text("تفاصيل")
+                                        .font(LWFont.cairo(10, weight: .bold))
+                                        .foregroundColor(Color(hex: 0x5A606D))
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 48)
+                                .background(Color.white)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: 0xDADCE0), lineWidth: 1.4))
+                            }
+                            .buttonStyle(.plain)
+
+                            HStack(spacing: 10) {
+                                Rectangle().fill(pal.studioBorder).frame(height: 1)
+                                Text("أو")
+                                    .font(LWFont.cairo(12, weight: .black))
+                                    .foregroundColor(pal.studioMuted)
+                                Rectangle().fill(pal.studioBorder).frame(height: 1)
+                            }
+
+                            VStack(alignment: .leading, spacing: 7) {
+                                Text("الدخول كضيف (تختار اسمك الآن وتلعب مباشرة)")
+                                    .font(LWFont.cairo(11, weight: .bold))
+                                    .foregroundColor(pal.studioInk)
+
+                                TextField("اسم الحساب كضيف", text: $guestName)
+                                    .font(LWFont.cairo(14, weight: .semibold))
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 48)
+                                    .background(pal.studioPanel)
+                                    .clipShape(ChamferedRectShape(cut: 8))
+                                    .overlay(ChamferedRectShape(cut: 8).stroke(pal.alphaBlue.opacity(0.65), lineWidth: 1.2))
+                                    .foregroundColor(pal.studioInk)
+
+                                LWPrimaryButton(
+                                    title: "المتابعة كضيف",
+                                    icon: "play.fill",
+                                    color: LWPalette.hudInk,
+                                    foreground: LWPalette.broadcastWhite,
+                                    compact: true
+                                ) {
+                                    store.completeAuthAsGuest(name: guestName)
+                                }
+                            }
+
+                            Text("بصفتك ضيفاً يمكنك اللعب المحلي الكامل مع أندرويد ومتابعة المتصدرين الحقيقيين على السيرفر.")
+                                .font(LWFont.cairo(10))
+                                .foregroundColor(pal.studioMuted)
+                                .multilineTextAlignment(.center)
+                                .padding(8)
+                                .frame(maxWidth: .infinity)
+                                .background(pal.studioPanel)
+                                .clipShape(ChamferedRectShape(cut: 6))
+                        }
+                        .padding(isTablet ? 24 : 16)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .background(cardShape.fill(pal.studioSurface.opacity(0.96)))
+                    .overlay(cardShape.stroke(pal.studioInk, lineWidth: 2))
                 }
-                .frame(maxWidth: 330)
+                .padding(.horizontal, isTablet ? 36 : 18)
+                .padding(.vertical, isTablet ? 20 : 12)
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 16)
         }
-        .onAppear {
-            guestName = store.playerName
+        .onAppear { guestName = store.playerName }
+        .alert(cloudAuthAlertTitle, isPresented: $showCloudAuthAlert) {
+            Button("المتابعة كضيف الآن") {
+                store.completeAuthAsGuest(name: guestName)
+            }
+            Button("إغلاق", role: .cancel) {}
+        } message: {
+            Text(cloudAuthAlertMessage)
         }
     }
 
-    private func featureChip(icon: String, text: String) -> some View {
-        HStack(spacing: 5) {
+    private func featureLine(icon: String, text: String, tint: Color) -> some View {
+        HStack(spacing: 8) {
             Image(systemName: icon)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(pal.alphaBlue)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundColor(tint)
             Text(text)
-                .font(LWFont.cairo(10, weight: .bold))
+                .font(LWFont.cairo(11, weight: .bold))
                 .foregroundColor(pal.studioInk)
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 6)
-        .background(pal.studioSurface.opacity(0.9))
-        .clipShape(ChamferedRectShape(cut: 6))
-        .overlay(ChamferedRectShape(cut: 6).stroke(pal.studioBorder, lineWidth: 1))
     }
 }
 
-// MARK: - 2) HomeView (Broadcast Studio Hub — Matching Android HomeScreen.kt)
+// MARK: - 2) HomeView (Exact 1:1 RTL Valorant Sidebar + Hero Weapon Stage Matching Android HomeScreen.kt)
 
 struct HomeView: View {
     @ObservedObject var store: GameStore
     @ObservedObject var lan: LanManager
+    @State private var weaponFloatY: CGFloat = -4
     @Environment(\.lwPalette) private var pal
 
     var body: some View {
-        ZStack {
-            LWStudioBackdrop(imageName: "img_studio_lobby_bg", opacity: 0.34)
+        GeometryReader { geo in
+            let isTablet = geo.size.width >= 900 && geo.size.height >= 560
+            let equipped = store.selectedBlaster
+            let totalBoxes = store.pendingLootBoxes.count + (store.dailyLoginAvailable ? 1 : 0)
 
-            VStack(spacing: 10) {
-                // Top Broadcast Bar
-                HStack(spacing: 10) {
-                    Image("ic_pulse_logo")
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 42, height: 42)
-                        .clipShape(ChamferedRectShape(cut: 8))
+            ZStack(alignment: .topLeading) {
+                LWStudioBackdrop(imageName: "img_studio_lobby_bg", opacity: 0.50)
 
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(store.playerName)
-                            .font(LWFont.alexandria(15, weight: .heavy))
-                            .foregroundColor(pal.studioInk)
-                            .lineLimit(1)
-                        HStack(spacing: 6) {
-                            Text("المستوى \(store.level)")
-                                .font(LWFont.chakra(11, weight: .bold))
-                                .foregroundColor(pal.broadcastRed)
-                            Text("•")
-                                .foregroundColor(pal.studioMuted)
-                            Text("بشار فواز الهذلي")
-                                .font(LWFont.cairo(10, weight: .semibold))
-                                .foregroundColor(pal.studioMuted)
-                        }
-                    }
+                // Top-start 4pt broadcast red accent matching Android
+                Rectangle()
+                    .fill(pal.broadcastRed)
+                    .frame(width: geo.size.width * 0.36, height: 4)
+                    .ignoresSafeArea()
 
-                    Spacer()
+                HStack(spacing: 0) {
+                    // === العمود الأيمن في RTL: قائمة الأوامر العمودية ===
+                    VStack(spacing: 0) {
+                        ScrollView(showsIndicators: false) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                // Brand Logo + Season 1 + v4.0.1
+                                HStack(spacing: 10) {
+                                    let logoShape = ChamferedRectShape(cut: 9)
+                                    Image("ic_pulse_logo")
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: isTablet ? 46 : 36, height: isTablet ? 46 : 36)
+                                        .background(Color(hex: 0x101318))
+                                        .clipShape(logoShape)
+                                        .overlay(logoShape.stroke(pal.broadcastRed, lineWidth: 1.6))
 
-                    // L-Bucks pill
-                    HStack(spacing: 5) {
-                        Image(systemName: "bolt.circle.fill")
-                            .foregroundColor(pal.tungstenGold)
-                            .font(.system(size: 14))
-                        Text("\(store.lBucks)")
-                            .font(LWFont.chakra(13, weight: .bold))
-                            .foregroundColor(pal.studioInk)
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(minHeight: 40)
-                    .background(pal.studioSurface.opacity(0.95))
-                    .clipShape(ChamferedRectShape(cut: 7))
-                    .overlay(ChamferedRectShape(cut: 7).stroke(pal.tungstenGold.opacity(0.6), lineWidth: 1))
-
-                    // Dark / Light Toggle
-                    Button {
-                        store.isDarkMode.toggle()
-                        store.save()
-                    } label: {
-                        Image(systemName: store.isDarkMode ? "sun.max.fill" : "moon.fill")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(pal.tungstenGold)
-                            .frame(width: 48, height: 48)
-                            .background(pal.studioSurface.opacity(0.95))
-                            .clipShape(ChamferedRectShape(cut: 8))
-                            .overlay(ChamferedRectShape(cut: 8).stroke(pal.studioBorder, lineWidth: 1))
-                    }
-                    .accessibilityLabel("تبديل الوضع الليلي والنهاري")
-
-                    // Settings Button
-                    Button {
-                        store.screen = .settings
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundColor(pal.studioInk)
-                            .frame(width: 48, height: 48)
-                            .background(pal.studioSurface.opacity(0.95))
-                            .clipShape(ChamferedRectShape(cut: 8))
-                            .overlay(ChamferedRectShape(cut: 8).stroke(pal.studioBorder, lineWidth: 1))
-                    }
-                    .accessibilityLabel("الإعدادات")
-                }
-
-                // Main Split Body: Left Actions / Right Live 3D Blaster Stage
-                HStack(spacing: 14) {
-                    // Play & Navigation Column
-                    VStack(spacing: 10) {
-                        LWPrimaryButton(
-                            title: "إنشاء غرفة",
-                            subtitle: "2 ضد 2 • 3 ضد 3 • حر حتى 8 لاعبين (أندرويد وآيفون)",
-                            icon: "wifi.router.fill",
-                            color: pal.broadcastRed
-                        ) {
-                            lan.startHosting(store: store)
-                            store.screen = .hostLobby
-                        }
-
-                        LWSecondaryButton(
-                            title: "انضمام لغرفة عبر Wi-Fi",
-                            icon: "antenna.radiowaves.left.and.right",
-                            accent: pal.alphaBlue
-                        ) {
-                            lan.startDiscovery()
-                            store.screen = .joinLobby
-                        }
-                        .frame(maxWidth: .infinity)
-
-                        // Quick Studio Grid (6 Matching Modules)
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                            hubTile(title: "الترسانة", badge: "\(store.unlockedBlasterIds.count)/23", icon: "shield.lefthalf.filled", accent: pal.studioInk) {
-                                store.screen = .loadout
-                            }
-                            hubTile(title: "ورشة السلاح", badge: "9 خانات", icon: "wrench.and.screwdriver.fill", accent: pal.alphaBlue) {
-                                store.screen = .gunsmith
-                            }
-                            hubTile(title: "تذكرة الموسم", badge: store.claimableSeasonCount > 0 ? "+\(store.claimableSeasonCount)" : "12", icon: "star.circle.fill", accent: pal.tungstenGold) {
-                                store.screen = .seasonPass
-                            }
-                            hubTile(title: "الصناديق", badge: "\(store.pendingLootBoxes.count)", icon: "shippingbox.fill", accent: pal.epicViolet) {
-                                store.screen = .lootBoxes
-                            }
-                            hubTile(title: "المتصدرون", badge: "ترتيب", icon: "trophy.fill", accent: pal.tacticalGreen) {
-                                store.syncLocalLeaderboard()
-                                store.screen = .leaderboard
-                            }
-                            hubTile(title: "الأصدقاء", badge: "\(store.friends.count)", icon: "person.2.fill", accent: pal.tacticalTeal) {
-                                store.screen = .friends
-                            }
-                        }
-
-                        Spacer(minLength: 0)
-                    }
-                    .frame(maxWidth: .infinity)
-
-                    // 3D Live Weapon Card (Clean Handless Turntable)
-                    LWCard(accent: store.selectedBlaster.rarity.color, padding: 10) {
-                        VStack(spacing: 6) {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(store.selectedBlaster.nameAr)
-                                        .font(LWFont.alexandria(16, weight: .heavy))
-                                        .foregroundColor(pal.studioInk)
-                                    Text("\(store.selectedBlaster.category.labelAr) • \(store.selectedBlaster.fireMode.labelAr)")
-                                        .font(LWFont.cairo(10, weight: .semibold))
-                                        .foregroundColor(pal.studioMuted)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(LWBrand.appNameAr)
+                                            .font(LWFont.alexandria(isTablet ? 26 : 20, weight: .black))
+                                            .foregroundColor(pal.studioInk)
+                                        HStack(spacing: 6) {
+                                            BroadcastTagPill(
+                                                text: "الموسم 1",
+                                                backgroundColor: pal.broadcastRed,
+                                                contentColor: LWPalette.broadcastWhite
+                                            )
+                                            Text("v\(LWBrand.versionName)")
+                                                .font(LWFont.barlow(12, weight: .black))
+                                                .foregroundColor(pal.studioMuted)
+                                        }
+                                    }
                                 }
-                                Spacer()
-                                Text(store.selectedBlaster.rarity.labelAr)
-                                    .font(LWFont.cairo(10, weight: .bold))
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(store.selectedBlaster.rarity.color)
-                                    .clipShape(ChamferedRectShape(cut: 5))
-                            }
 
+                                Spacer().frame(height: isTablet ? 16 : 9)
+
+                                // Red Host Plate
+                                Button {
+                                    lan.startHosting(store: store)
+                                    store.screen = .hostLobby
+                                } label: {
+                                    let playShape = ChamferedRectShape(cut: 13)
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text("إنشاء غرفة")
+                                                .font(LWFont.alexandria(isTablet ? 20 : 16, weight: .black))
+                                                .foregroundColor(LWPalette.broadcastWhite)
+                                            Text("2 ضد 2 • 3 ضد 3 • حر حتى 8 لاعبين")
+                                                .font(LWFont.cairo(isTablet ? 10 : 9, weight: .semibold))
+                                                .foregroundColor(LWPalette.broadcastWhite.opacity(0.86))
+                                                .lineLimit(1)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "wifi.router.fill")
+                                            .font(.system(size: isTablet ? 20 : 16, weight: .bold))
+                                            .foregroundColor(LWPalette.broadcastWhite)
+                                            .frame(width: isTablet ? 40 : 32, height: isTablet ? 40 : 32)
+                                            .background(ChamferedRectShape(cut: 7).fill(LWPalette.hudInk))
+                                    }
+                                    .padding(.horizontal, isTablet ? 16 : 12)
+                                    .frame(minHeight: isTablet ? 64 : 52)
+                                    .background(
+                                        ZStack {
+                                            playShape.fill(pal.broadcastRed)
+                                            TacticalDiagonalHatchOverlay(color: .white, alpha: 0.08, step: 14).clipShape(playShape)
+                                        }
+                                    )
+                                    .overlay(playShape.stroke(pal.studioInk, lineWidth: 1.8))
+                                    .shadow(color: pal.studioInk.opacity(0.28), radius: 0, x: 4, y: 4)
+                                }
+                                .buttonStyle(.plain)
+
+                                Spacer().frame(height: 7)
+
+                                // Blue Join Plate
+                                Button {
+                                    lan.startDiscovery()
+                                    store.screen = .joinLobby
+                                } label: {
+                                    let joinShape = ChamferedRectShape(cut: 9)
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "person.badge.plus")
+                                            .font(.system(size: 15, weight: .bold))
+                                            .foregroundColor(LWPalette.broadcastWhite)
+                                        Text("انضمام لغرفة")
+                                            .font(LWFont.alexandria(isTablet ? 13 : 11, weight: .black))
+                                            .foregroundColor(LWPalette.broadcastWhite)
+                                    }
+                                    .frame(maxWidth: .infinity, minHeight: isTablet ? 48 : 44)
+                                    .background(joinShape.fill(pal.alphaBlue))
+                                    .overlay(joinShape.stroke(pal.studioInk, lineWidth: 1.5))
+                                    .shadow(color: pal.studioInk.opacity(0.18), radius: 0, x: 3, y: 3)
+                                }
+                                .buttonStyle(.plain)
+
+                                Spacer().frame(height: isTablet ? 14 : 7)
+                                Rectangle().fill(pal.studioBorder).frame(height: 1)
+                                Spacer().frame(height: 4)
+
+                                // 7 Valorant Menu Rows (Exact Match to Android HomeScreen.kt)
+                                valorantMenuRow("الترسانة", meta: "\(store.unlockedBlasterIds.count)/23", icon: "archivebox.fill", accent: pal.alphaBlue, isTablet: isTablet) {
+                                    store.screen = .loadout
+                                }
+                                valorantMenuRow("ورشة التعديل", meta: store.activeBeam?.nameAr ?? "قطع", icon: "wrench.and.screwdriver.fill", accent: pal.tungstenGold, isTablet: isTablet) {
+                                    store.screen = .gunsmith
+                                }
+                                valorantMenuRow("تذكرة الموسم 1", meta: store.claimableSeasonCount > 0 ? "\(store.claimableSeasonCount) جاهز" : "\(store.claimedSeasonTiers.count)/12", icon: "star.circle.fill", accent: pal.broadcastRed, highlightMeta: store.claimableSeasonCount > 0, isTablet: isTablet) {
+                                    store.screen = .seasonPass
+                                }
+                                valorantMenuRow("صناديق الغنائم", meta: totalBoxes > 0 ? "\(totalBoxes) متاح" : "فتح", icon: "gift.fill", accent: pal.tungstenGold, highlightMeta: totalBoxes > 0, isTablet: isTablet) {
+                                    store.screen = .lootBoxes
+                                }
+                                valorantMenuRow("الأصدقاء", meta: "\(store.friends.count)", icon: "person.2.fill", accent: pal.alphaBlue, isTablet: isTablet) {
+                                    store.screen = .friends
+                                }
+                                valorantMenuRow("المتصدرون", meta: "#\(store.localRank)", icon: "chart.bar.fill", accent: pal.broadcastRed, isTablet: isTablet) {
+                                    store.syncLocalLeaderboard()
+                                    store.fetchGlobalLeaderboard()
+                                    store.screen = .leaderboard
+                                }
+                                valorantMenuRow("الإعدادات", meta: "v\(LWBrand.versionName)", icon: "gearshape.fill", accent: pal.studioInk, isTablet: isTablet) {
+                                    store.screen = .settings
+                                }
+                            }
+                        }
+
+                        Spacer().frame(height: 6)
+
+                        // Bottom Compact Player Card
+                        let profileShape = ChamferedRectShape(cut: 9)
+                        let activeCard = store.activeTagCard
+                        Button {
+                            store.screen = .settings
+                        } label: {
+                            HStack(spacing: 10) {
+                                Text("\(store.level)")
+                                    .font(LWFont.barlow(isTablet ? 20 : 16, weight: .black))
+                                    .foregroundColor(LWPalette.tungstenGoldBright)
+                                    .frame(width: isTablet ? 40 : 34, height: isTablet ? 40 : 34)
+                                    .background(ChamferedRectShape(cut: 7).fill(LWPalette.hudInk))
+
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack {
+                                        Text(store.playerName)
+                                            .font(LWFont.cairo(isTablet ? 13 : 11, weight: .black))
+                                            .foregroundColor(activeCard != nil ? LWPalette.broadcastWhite : pal.studioInk)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text("\(store.totalWins) فوز")
+                                            .font(LWFont.barlow(12, weight: .bold))
+                                            .foregroundColor(activeCard?.accent ?? pal.broadcastRed)
+                                    }
+                                    GeometryReader { pg in
+                                        ZStack(alignment: .leading) {
+                                            RoundedRectangle(cornerRadius: 2).fill(pal.studioSurface)
+                                            RoundedRectangle(cornerRadius: 2).fill(pal.broadcastRed)
+                                                .frame(width: max(2, pg.size.width * store.xpProgress))
+                                        }
+                                    }
+                                    .frame(height: 5)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(profileShape.fill(activeCard?.color ?? pal.studioPanel))
+                            .overlay(profileShape.stroke(activeCard?.accent ?? pal.studioInk, lineWidth: 1.5))
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer().frame(height: 6)
+
+                        HStack {
+                            DeveloperCreditBadge(compact: true)
+                            Spacer()
+                        }
+                    }
+                    .padding(.horizontal, isTablet ? 22 : 14)
+                    .padding(.vertical, isTablet ? 18 : 10)
+                    .frame(width: isTablet ? 350 : 258)
+                    .frame(maxHeight: .infinity)
+                    .background(
+                        ZStack {
+                            pal.studioSurface.opacity(0.95)
+                            TacticalDiagonalHatchOverlay(color: pal.studioInk, alpha: 0.022, step: 18)
+                        }
+                    )
+
+                    // 2pt Sharp Ink Vertical Divider (Matching Android HomeScreen.kt)
+                    Rectangle()
+                        .fill(pal.studioInk)
+                        .frame(width: 2)
+                        .frame(maxHeight: .infinity)
+
+                    // === المسرح الأيسر الكامل: عرض السلاح ثلاثي الأبعاد عالي الدقة ===
+                    ZStack {
+                        // Top Telemetry Tags + Dark/Light Mode Toggle
+                        VStack {
+                            HStack(spacing: 8) {
+                                HStack(spacing: 6) {
+                                    BroadcastTagPill(
+                                        text: "تتبع ARKit 360°",
+                                        backgroundColor: LWPalette.hudInk,
+                                        contentColor: LWPalette.tungstenGoldBright
+                                    )
+                                    BroadcastTagPill(
+                                        text: "وميض بصري + صوت",
+                                        backgroundColor: pal.studioSurface,
+                                        contentColor: pal.studioInk
+                                    )
+                                    .overlay(SlantedPlateShape(skew: 6).stroke(pal.isDark ? pal.studioBorder : pal.studioInk, lineWidth: 1))
+                                }
+
+                                Spacer()
+
+                                Button {
+                                    store.isDarkMode.toggle()
+                                    store.save()
+                                } label: {
+                                    let tShape = ChamferedRectShape(cut: 7)
+                                    HStack(spacing: 5) {
+                                        Image(systemName: store.isDarkMode ? "sun.max.fill" : "moon.fill")
+                                            .font(.system(size: 14, weight: .bold))
+                                            .foregroundColor(LWPalette.tungstenGoldBright)
+                                        Text(store.isDarkMode ? "مشرق" : "داكن")
+                                            .font(LWFont.cairo(11, weight: .black))
+                                            .foregroundColor(LWPalette.broadcastWhite)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .frame(minHeight: 48)
+                                    .background(tShape.fill(pal.isDark ? pal.studioPanel : LWPalette.hudInk))
+                                    .overlay(tShape.stroke(pal.isDark ? LWPalette.tungstenGoldBright : LWPalette.broadcastWhite.opacity(0.2), lineWidth: 1.2))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(store.isDarkMode ? "تفعيل الوضع المشرق" : "تفعيل الوضع الداكن")
+                            }
+                            Spacer()
+                        }
+
+                        // Giant Watermark Weapon Name
+                        Text(equipped.nameAr)
+                            .font(LWFont.alexandria(isTablet ? 124 : 76, weight: .black))
+                            .foregroundColor(pal.studioInk.opacity(0.06))
+                            .offset(y: -22)
+                            .allowsHitTesting(false)
+
+                        // Floating Chamfered Weapon Stage Pad
+                        let stageShape = ChamferedRectShape(cut: 22)
+                        Button {
+                            store.screen = .loadout
+                        } label: {
                             ZStack {
-                                RoundedRectangle(cornerRadius: 10)
-                                    .fill(pal.studioWeaponPad.opacity(pal.isDark ? 0.16 : 0.72))
-                                Image(store.selectedBlaster.imageName)
+                                stageShape.fill(pal.studioWeaponPad)
+                                Image(equipped.imageName)
                                     .resizable()
                                     .scaledToFit()
-                                    .opacity(0.14)
-                                GunsmithPreviewView(blaster: store.selectedBlaster, customization: store.customization, autoSpin: true)
-                            }
-                            .frame(maxHeight: .infinity)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .padding(isTablet ? 22 : 12)
+                                stageShape.stroke(pal.studioInk, lineWidth: 2)
+                                TacticalCornerTicksOverlay(color: equipped.rarity.color, tickLength: 16, strokeWidth: 3)
 
-                            HStack(spacing: 12) {
-                                statMini(label: "ضرر", value: "\(store.selectedBlaster.damage)", color: pal.broadcastRed)
-                                statMini(label: "RPM", value: "\(store.selectedBlaster.rpm)", color: pal.alphaBlue)
-                                statMini(label: "مخزن", value: "\(store.selectedBlaster.magazineSize)", color: pal.tungstenGold)
-                            }
+                                // Top-Start Rarity + Category
+                                VStack {
+                                    HStack(spacing: 8) {
+                                        BroadcastTagPill(text: equipped.rarity.labelAr, backgroundColor: equipped.rarity.color, contentColor: LWPalette.broadcastWhite)
+                                        Text(equipped.category.labelAr)
+                                            .font(LWFont.cairo(isTablet ? 13 : 11, weight: .black))
+                                            .foregroundColor(LWPalette.hudInk)
+                                        Spacer()
+                                    }
+                                    .padding(isTablet ? 16 : 10)
+                                    Spacer()
+                                }
 
-                            LWStatBar(
-                                label: "التقدم للمستوى \(store.level + 1)",
-                                valueText: "\(store.xp) / \(store.xpForNextLevel) XP",
-                                progress: store.xpProgress,
-                                color: pal.tacticalGreen
-                            )
+                                // Bottom-End Switch Weapon Pill
+                                VStack {
+                                    Spacer()
+                                    HStack {
+                                        Spacer()
+                                        BroadcastTagPill(
+                                            text: "اضغط لتغيير السلاح • \(store.unlockedBlasterIds.count)/23",
+                                            backgroundColor: LWPalette.hudInk,
+                                            contentColor: LWPalette.broadcastWhite
+                                        )
+                                        .padding(isTablet ? 14 : 9)
+                                    }
+                                }
+                            }
+                            .frame(maxWidth: .infinity)
+                            .frame(height: isTablet ? 340 : 185)
+                            .shadow(color: pal.studioInk.opacity(0.20), radius: 0, x: 6, y: 6)
+                            .offset(y: weaponFloatY)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, isTablet ? 26 : 6)
+
+                        // Bottom Broadcast Telemetry Bar
+                        VStack {
+                            Spacer()
+                            let barShape = ChamferedRectShape(cut: 10)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(equipped.nameAr)
+                                        .font(LWFont.alexandria(isTablet ? 22 : 16, weight: .black))
+                                        .foregroundColor(LWPalette.broadcastWhite)
+                                    Text("\(equipped.fireMode.labelAr) • \(equipped.featureAr)")
+                                        .font(LWFont.cairo(isTablet ? 11 : 10))
+                                        .foregroundColor(LWPalette.broadcastWhite.opacity(0.72))
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                HStack(spacing: isTablet ? 20 : 12) {
+                                    heroTelemetry("الضرر", "\(equipped.damage)", pal.broadcastRed, isTablet: isTablet)
+                                    heroTelemetry("المعدل", "\(equipped.rpm)", pal.alphaBlue, isTablet: isTablet)
+                                    heroTelemetry("المخزن", "\(equipped.magazineSize)", LWPalette.tungstenGoldBright, isTablet: isTablet)
+                                }
+                            }
+                            .padding(.horizontal, isTablet ? 20 : 14)
+                            .padding(.vertical, isTablet ? 12 : 8)
+                            .background(barShape.fill(LWPalette.hudInk))
+                            .overlay(barShape.stroke(pal.isDark ? pal.studioBorder : .clear, lineWidth: 1))
+                            .padding(.horizontal, isTablet ? 26 : 6)
                         }
                     }
-                    .frame(width: 280)
+                    .padding(.horizontal, isTablet ? 28 : 16)
+                    .padding(.vertical, isTablet ? 20 : 10)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 10)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 2.8).repeatForever(autoreverses: true)) {
+                    weaponFloatY = 4
+                }
+            }
         }
     }
 
-    private func hubTile(title: String, badge: String, icon: String, accent: Color, action: @escaping () -> Void) -> some View {
+    private func valorantMenuRow(
+        _ title: String,
+        meta: String,
+        icon: String,
+        accent: Color,
+        highlightMeta: Bool = false,
+        isTablet: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(spacing: 0) {
                 HStack {
-                    Image(systemName: icon)
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(accent)
+                    HStack(spacing: 9) {
+                        Rectangle().fill(accent).frame(width: 4, height: 18)
+                        Image(systemName: icon)
+                            .font(.system(size: isTablet ? 17 : 14, weight: .bold))
+                            .foregroundColor(pal.studioInk)
+                        Text(title)
+                            .font(LWFont.alexandria(isTablet ? 15 : 12, weight: .black))
+                            .foregroundColor(pal.studioInk)
+                            .lineLimit(1)
+                    }
                     Spacer()
-                    Text(badge)
-                        .font(LWFont.chakra(10, weight: .bold))
-                        .foregroundColor(accent)
+                    Text(meta)
+                        .font(LWFont.barlow(12, weight: .black))
+                        .foregroundColor(pal.studioInk)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .background(SlantedPlateShape(skew: 4).fill(highlightMeta ? pal.tungstenGold : pal.studioPanel))
                 }
-                Text(title)
-                    .font(LWFont.alexandria(11, weight: .bold))
-                    .foregroundColor(pal.studioInk)
-                    .lineLimit(1)
+                .frame(minHeight: isTablet ? 46 : 38)
+                .padding(.horizontal, 2)
+
+                Rectangle().fill(pal.studioBorder.opacity(0.72)).frame(height: 1)
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
-            .background(ChamferedRectShape(cut: 8).fill(pal.studioSurface.opacity(0.95)))
-            .overlay(ChamferedRectShape(cut: 8).stroke(pal.studioBorder, lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
 
-    private func statMini(label: String, value: String, color: Color) -> some View {
-        VStack(spacing: 1) {
-            Text(value)
-                .font(LWFont.chakra(13, weight: .heavy))
-                .foregroundColor(color)
+    private func heroTelemetry(_ label: String, _ value: String, _ accent: Color, isTablet: Bool) -> some View {
+        VStack(spacing: 0) {
             Text(label)
                 .font(LWFont.cairo(9, weight: .bold))
-                .foregroundColor(pal.studioMuted)
+                .foregroundColor(LWPalette.broadcastWhite.opacity(0.65))
+            Text(value)
+                .font(LWFont.barlow(isTablet ? 24 : 17, weight: .black))
+                .foregroundColor(accent)
         }
-        .frame(maxWidth: .infinity)
     }
 }

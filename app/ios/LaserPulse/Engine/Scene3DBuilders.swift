@@ -1,12 +1,13 @@
 import SceneKit
 import UIKit
 
-// MARK: - Weapon Rig (Handless, Clean Light Wars AR Front-Angled PBR Geometry)
+// MARK: - Weapon Rig (Light Wars AR PBR Geometry + Optional Tactical Armored Hands)
 
 final class WeaponRig {
     let root = SCNNode()
     let recoilPivot = SCNNode()
     let slideNode = SCNNode()
+    let handsRoot = SCNNode()
     let muzzleNode = SCNNode()
     let muzzleFlashNode = SCNNode()
     let muzzleLight = SCNLight()
@@ -22,7 +23,8 @@ enum Scene3DBuilders {
     static func buildWeapon(
         blaster: BlasterItem,
         customization: BlasterCustomization,
-        forPreview: Bool = false
+        forPreview: Bool = false,
+        showHands: Bool = false
     ) -> WeaponRig {
         let rig = WeaponRig()
         rig.root.addChildNode(rig.recoilPivot)
@@ -284,7 +286,84 @@ enum Scene3DBuilders {
         rig.muzzleLight.attenuationEndDistance = 2.0
         rig.muzzleNode.light = rig.muzzleLight
 
+        // 11) Tactical Armored First-Person Hand & Foregrip System (in live AR battle only)
+        if showHands && !forPreview {
+            buildTacticalHandsNode(blaster: blaster, dims: dims, glowMat: glowMat, rig: rig)
+            rig.recoilPivot.addChildNode(rig.handsRoot)
+        }
+
         return rig
+    }
+
+    private static func buildTacticalHandsNode(
+        blaster: BlasterItem,
+        dims: (w: CGFloat, h: CGFloat, len: CGFloat, barrelLen: CGFloat, barrelR: CGFloat),
+        glowMat: SCNMaterial,
+        rig: WeaponRig
+    ) {
+        let gloveMat = makePbrMaterial(color: UIColor(hex: 0x151A24), metalness: 0.28, roughness: 0.65)
+        let armorMat = makePbrMaterial(color: UIColor(hex: 0x2B3445), metalness: 0.62, roughness: 0.34)
+        let forearmMat = makePbrMaterial(color: UIColor(hex: 0x1A212E), metalness: 0.35, roughness: 0.55)
+
+        // Pistol grip frame attached below rear receiver
+        let gripGeo = SCNBox(width: dims.w * 0.72, height: 0.088, length: 0.044, chamferRadius: 0.008)
+        gripGeo.materials = [armorMat]
+        let gripNode = SCNNode(geometry: gripGeo)
+        gripNode.eulerAngles = SCNVector3(Float(-0.24), Float(0), Float(0))
+        gripNode.position = SCNVector3(Float(0), Float(-dims.h * 0.78), Float(dims.len * 0.28))
+        rig.handsRoot.addChildNode(gripNode)
+
+        // Right Armored Trigger Hand + Forearm
+        let rightPalm = SCNNode(geometry: SCNBox(width: dims.w * 1.18, height: 0.056, length: 0.068, chamferRadius: 0.012))
+        rightPalm.geometry?.materials = [gloveMat]
+        rightPalm.position = SCNVector3(Float(dims.w * 0.16), Float(-dims.h * 0.76), Float(dims.len * 0.27))
+        rig.handsRoot.addChildNode(rightPalm)
+
+        let rightArmor = SCNNode(geometry: SCNBox(width: dims.w * 0.88, height: 0.022, length: 0.054, chamferRadius: 0.006))
+        rightArmor.geometry?.materials = [armorMat]
+        rightArmor.position = SCNVector3(Float(dims.w * 0.32), Float(-dims.h * 0.62), Float(dims.len * 0.27))
+        rig.handsRoot.addChildNode(rightArmor)
+
+        for f in 0..<3 {
+            let finger = SCNNode(geometry: SCNCylinder(radius: 0.0085, height: dims.w * 1.15))
+            finger.geometry?.materials = [gloveMat]
+            finger.eulerAngles = SCNVector3(Float(0), Float(0), Float.pi / 2)
+            finger.position = SCNVector3(Float(-dims.w * 0.08), Float(-dims.h * 0.72) - Float(f) * 0.018, Float(dims.len * 0.22))
+            rig.handsRoot.addChildNode(finger)
+        }
+
+        let rightArm = SCNNode(geometry: SCNCylinder(radius: 0.028, height: 0.26))
+        rightArm.geometry?.materials = [forearmMat]
+        rightArm.eulerAngles = SCNVector3(Float(1.12), Float(-0.22), Float(0.28))
+        rightArm.position = SCNVector3(Float(0.065), Float(-0.115), Float(dims.len * 0.56))
+        rig.handsRoot.addChildNode(rightArm)
+
+        let cuff = SCNNode(geometry: SCNTorus(ringRadius: 0.030, pipeRadius: 0.0032))
+        cuff.geometry?.materials = [glowMat]
+        cuff.eulerAngles = SCNVector3(Float(1.12), Float(-0.22), Float(0.28))
+        cuff.position = SCNVector3(Float(0.032), Float(-0.075), Float(dims.len * 0.38))
+        rig.handsRoot.addChildNode(cuff)
+
+        // Left Tactical Support Glove + Forearm (foregrip for rifles/SMGs/shotguns, cupped grip for pistols)
+        let supportZ = blaster.category == .pistol ? Float(dims.len * 0.22) : Float(-dims.len * 0.26)
+        let supportY = blaster.category == .pistol ? Float(-dims.h * 1.05) : Float(-dims.h * 0.62)
+        let supportX = blaster.category == .pistol ? Float(-dims.w * 0.14) : Float(-dims.w * 0.22)
+
+        let leftPalm = SCNNode(geometry: SCNBox(width: dims.w * 1.05, height: 0.044, length: 0.062, chamferRadius: 0.011))
+        leftPalm.geometry?.materials = [gloveMat]
+        leftPalm.position = SCNVector3(supportX, supportY, supportZ)
+        rig.handsRoot.addChildNode(leftPalm)
+
+        let leftGuard = SCNNode(geometry: SCNBox(width: dims.w * 0.72, height: 0.016, length: 0.052, chamferRadius: 0.005))
+        leftGuard.geometry?.materials = [armorMat]
+        leftGuard.position = SCNVector3(supportX - Float(dims.w * 0.28), supportY, supportZ)
+        rig.handsRoot.addChildNode(leftGuard)
+
+        let leftArm = SCNNode(geometry: SCNCylinder(radius: 0.026, height: 0.28))
+        leftArm.geometry?.materials = [forearmMat]
+        leftArm.eulerAngles = SCNVector3(Float(1.06), Float(0.42), Float(-0.34))
+        leftArm.position = SCNVector3(Float(-0.095), Float(-0.125), supportZ + Float(0.16))
+        rig.handsRoot.addChildNode(leftArm)
     }
 
     private static func buildOptic(

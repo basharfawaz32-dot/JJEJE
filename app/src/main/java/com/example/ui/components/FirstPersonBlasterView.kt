@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.testTag
@@ -28,11 +29,10 @@ import com.example.data.WeaponVisualType
 import kotlin.math.sin
 
 /**
- * عارض مسكة السلاح ثلاثية الأبعاد النظيفة (بدون يد أو قفاز) بأسلوب Light Wars AR الأصلي:
- * الهاتف نفسه هو المقبض الفعلي — يتمركز السلاح بزاوية أمامية هجومية أنيقة تتجه فوهته مباشرة نحو
- * نقطة التصويب في وسط الشاشة، مع محاكاة طبقات المعدن والإضاءة (PBR)، سكة Picatinny،
- * خلية الطاقة المضيئة، عدسة المنظار الشفافة، شعاع الليزر التوجيهي، ارتداد الشريحة،
- * ووضعَي التصويب الدقيق (ADS) والاستعراض (Inspect).
+ * عارض مسكة السلاح ثلاثية الأبعاد بنظام اليد القتالية المصفّحة بأسلوب Light Wars AR الأصلي:
+ * - قبضة يد يمنى مصفّحة بالكاربون تمسك بمؤخرة السلاح والزناد مع سوار معصم مضيء بلون الخلية.
+ * - يد دعم يسرى تحتضن المقبض الأمامي (Foregrip) في البنادق والرشاشات أو أسفل المقبض في المسدسات.
+ * - استجابة حية للارتداد (Recoil)، التصويب الدقيق (ADS)، والاستعراض (Inspect).
  */
 @Composable
 fun FirstPersonBlasterView(
@@ -47,7 +47,7 @@ fun FirstPersonBlasterView(
     swayY: Float = 0f,
     modifier: Modifier = Modifier
 ) {
-    val inf = rememberInfiniteTransition(label = "fp_blaster_clean_idle")
+    val inf = rememberInfiniteTransition(label = "fp_blaster_tactical_grip")
     val breath by inf.animateFloat(
         initialValue = 0f,
         targetValue = 6.283185f,
@@ -81,8 +81,7 @@ fun FirstPersonBlasterView(
         val pivot = Offset(w * 0.50f, h * 0.62f)
 
         rotate(degrees = inspectDeg, pivot = pivot) {
-            // تموضع نظيف أمامي نحو المركز بدون قبضة يد تغطي البدن (الهاتف = المقبض)
-            val centerOffset = if (isAds) 0.50f else 0.56f
+            val centerOffset = if (isAds) 0.50f else 0.55f
             val muzzleX = (w * (centerOffset - if (isAds) 0.0f else 0.08f)) + idleX
             val muzzleY = (when {
                 isAds -> h * 0.34f
@@ -99,9 +98,15 @@ fun FirstPersonBlasterView(
                 else -> w * 0.116f
             }
             val muzzleHalfW = baseHalfW * (if (isAds) 0.42f else 0.38f)
-            val rearCenterX = w * (if (isAds) 0.50f else 0.64f) + idleX * 0.45f
-            val rearTopY = h * (if (isAds) 0.58f else 0.56f) + idleY * 0.45f + slideOffset
-            val rearBotY = h * 0.98f + idleY * 0.25f + slideOffset * 0.4f
+            val rearCenterX = w * (if (isAds) 0.50f else 0.63f) + idleX * 0.45f
+            val rearTopY = h * (if (isAds) 0.56f else 0.54f) + idleY * 0.45f + slideOffset
+            val rearBotY = h * 0.94f + idleY * 0.25f + slideOffset * 0.4f
+
+            val cellGlow = when (customization.cellId) {
+                "cell_cryo" -> Color(0xFF00F0FF)
+                "cell_overdrive" -> Color(0xFFFFC83D)
+                else -> beamColor
+            }
 
             // 1) شعاع ليزر التصويب التوجيهي الرفيع نحو وسط الشاشة
             if (customization.laserId != "laser_off") {
@@ -141,7 +146,24 @@ fun FirstPersonBlasterView(
                 }
             }
 
-            // 2) الألواح الجانبية المائلة (Beveled Chassis Flanks — بدون يد أو قفاز!)
+            // 1B) يد الدعم اليسرى المصفّحة (خلف السلاح / أسفل السبطانة الأمامية)
+            val handRetract = (inspectProgress * 1.85f).coerceIn(0f, 1f)
+            if (handRetract < 0.92f) {
+                val gripAnchorT = if (isPistol) 0.78f else 0.36f
+                val foreGripX = muzzleX + (rearCenterX - muzzleX) * gripAnchorT - if (isPistol) 0f else baseHalfW * 0.28f
+                val foreGripY = muzzleY + (rearTopY - muzzleY) * gripAnchorT + h * (if (isPistol) 0.25f else 0.14f) + handRetract * h * 0.42f
+                drawSupportLeftHand(
+                    w = w,
+                    h = h,
+                    targetX = foreGripX,
+                    targetY = foreGripY,
+                    halfW = baseHalfW,
+                    glowColor = cellGlow,
+                    alpha = 1f - handRetract
+                )
+            }
+
+            // 2) الألواح الجانبية المائلة (Beveled Chassis Flanks)
             val leftFlank = Path().apply {
                 moveTo(muzzleX - muzzleHalfW, muzzleY + h * 0.015f)
                 lineTo(rearCenterX - baseHalfW * 1.12f, rearTopY + h * 0.03f)
@@ -174,7 +196,7 @@ fun FirstPersonBlasterView(
                 )
             )
 
-            // 3) الغطاء العلوي / الشريحة المنظورية المتجهة للمركز (Clean Forward Deck)
+            // 3) الغطاء العلوي / الشريحة المنظورية المتجهة للمركز
             val topDeck = Path().apply {
                 moveTo(muzzleX - muzzleHalfW, muzzleY)
                 lineTo(muzzleX + muzzleHalfW, muzzleY)
@@ -192,7 +214,6 @@ fun FirstPersonBlasterView(
             )
             drawPath(topDeck, Color(0xFF090D14).copy(alpha = 0.58f), style = Stroke(width = 2.0f))
 
-            // خط اللمعان المعدني الوسطي (Specular PBR Edge)
             drawLine(
                 color = bodySpec.copy(alpha = 0.65f),
                 start = Offset(muzzleX, muzzleY + 2f),
@@ -215,12 +236,7 @@ fun FirstPersonBlasterView(
                 )
             }
 
-            // 4) قنوات الطاقة المضيئة الغائرة على الجانبين بلون الشعاع (Recessed Glow Rails)
-            val cellGlow = when (customization.cellId) {
-                "cell_cryo" -> Color(0xFF00F0FF)
-                "cell_overdrive" -> Color(0xFFFFC83D)
-                else -> beamColor
-            }
+            // 4) قنوات الطاقة المضيئة الغائرة على الجانبين
             listOf(-1f, 1f).forEach { side ->
                 val sx0 = muzzleX + side * muzzleHalfW * 0.88f
                 val sy0 = muzzleY + h * 0.07f
@@ -242,7 +258,7 @@ fun FirstPersonBlasterView(
                 )
             }
 
-            // 5) الفوهة الأمامية / الكاتم / المشعّ (Emitter)
+            // 5) الفوهة الأمامية
             val muzzleCoreY = muzzleY - h * 0.01f
             when (customization.emitterId) {
                 "emit_suppress" -> {
@@ -279,7 +295,7 @@ fun FirstPersonBlasterView(
                 }
             }
 
-            // 6) خلية الطاقة الخلفية المدمجة في ظهر السلاح (Rear Energy Spine)
+            // 6) خلية الطاقة الخلفية المدمجة في ظهر السلاح
             val rearCellW = baseHalfW * (if (customization.cellId == "cell_ext" || customization.cellId == "cell_overdrive") 0.88f else 0.64f)
             drawRoundRect(
                 color = Color(0xFF090D14),
@@ -294,7 +310,6 @@ fun FirstPersonBlasterView(
                 cornerRadius = CornerRadius(4f, 4f)
             )
 
-            // شريط التشطيب التكتيكي الخلفي
             drawLine(
                 color = bodyAccent,
                 start = Offset(rearCenterX - baseHalfW * 0.8f, rearTopY + h * 0.02f),
@@ -303,7 +318,7 @@ fun FirstPersonBlasterView(
                 cap = StrokeCap.Round
             )
 
-            // 7) المنظار الشفاف المركّز على خط النظر (Glass Optic + Live Reticle Dot/Ring)
+            // 7) المنظار الشفاف المركّز على خط النظر
             val optT = if (isAds) 0.54f else 0.46f
             val optX = muzzleX + (rearCenterX - muzzleX) * optT
             val optY = muzzleY + (rearTopY - muzzleY) * optT - h * (if (isAds) 0.14f else 0.105f)
@@ -342,7 +357,7 @@ fun FirstPersonBlasterView(
                 }
             }
 
-            // 8) التعليقة المتدلية على الجانب (Charm)
+            // 8) التعليقة المتدلية على الجانب
             if (customization.charmId != "charm_none" && !isAds) {
                 val charmItem = GunsmithCatalog.itemById(customization.charmId)
                 val charmColor = charmItem?.color ?: Color(0xFFFFC83D)
@@ -352,6 +367,19 @@ fun FirstPersonBlasterView(
                 drawLine(Color(0xFF94A3B8), Offset(ax, ay), Offset(ax + swing, ay + h * 0.11f), strokeWidth = 2f)
                 drawCircle(charmColor, radius = h * 0.036f, center = Offset(ax + swing, ay + h * 0.125f))
                 drawCircle(Color.White.copy(alpha = 0.72f), radius = h * 0.014f, center = Offset(ax + swing - 2f, ay + h * 0.115f))
+            }
+
+            // 8B) اليد اليمنى التكتيكية المصفّحة القابضة على المؤخرة والزناد
+            if (handRetract < 0.92f) {
+                drawRightTriggerHand(
+                    w = w,
+                    h = h,
+                    gripX = rearCenterX + baseHalfW * 0.12f,
+                    gripY = rearTopY + h * 0.22f + handRetract * h * 0.36f,
+                    halfW = baseHalfW,
+                    glowColor = cellGlow,
+                    alpha = 1f - handRetract
+                )
             }
 
             // 9) وميض الإطلاق النظيف من الفوهة المركزية
@@ -371,6 +399,132 @@ fun FirstPersonBlasterView(
             }
         }
     }
+}
+
+private fun DrawScope.drawRightTriggerHand(
+    w: Float,
+    h: Float,
+    gripX: Float,
+    gripY: Float,
+    halfW: Float,
+    glowColor: Color,
+    alpha: Float
+) {
+    val gloveDark = Color(0xFF131822).copy(alpha = alpha)
+    val armorPlate = Color(0xFF283244).copy(alpha = alpha)
+    val armorHighlight = Color(0xFF475569).copy(alpha = alpha)
+    val wristRim = Color(0xFF0B0E14).copy(alpha = alpha)
+
+    // الساعد التكتيكي القادم من أسفل اليمين
+    val armPath = Path().apply {
+        moveTo(gripX + halfW * 0.35f, gripY - h * 0.02f)
+        lineTo(w * 0.96f, h * 0.92f)
+        lineTo(w * 0.78f, h * 1.06f)
+        lineTo(gripX - halfW * 0.45f, gripY + h * 0.14f)
+        close()
+    }
+    drawPath(
+        armPath,
+        brush = Brush.linearGradient(
+            colors = listOf(armorPlate, gloveDark, wristRim),
+            start = Offset(gripX, gripY),
+            end = Offset(w * 0.92f, h * 1.04f)
+        )
+    )
+
+    // درع ظهر الكف (Knuckle Guard) + حلقة الإضاءة التكتيكية
+    drawRoundRect(
+        color = armorHighlight,
+        topLeft = Offset(gripX + halfW * 0.12f, gripY - h * 0.03f),
+        size = Size(halfW * 0.92f, h * 0.13f),
+        cornerRadius = CornerRadius(14f, 14f)
+    )
+    drawRoundRect(
+        color = wristRim,
+        topLeft = Offset(gripX + halfW * 0.12f, gripY - h * 0.03f),
+        size = Size(halfW * 0.92f, h * 0.13f),
+        cornerRadius = CornerRadius(14f, 14f),
+        style = Stroke(width = 2.2f)
+    )
+
+    // الأصابع الثلاثة الملفوفة حول مقبض السلاح
+    for (i in 0..2) {
+        val fy = gripY + h * (0.01f + i * 0.052f)
+        drawRoundRect(
+            color = gloveDark,
+            topLeft = Offset(gripX - halfW * 0.56f, fy),
+            size = Size(halfW * 0.94f, h * 0.042f),
+            cornerRadius = CornerRadius(10f, 10f)
+        )
+        drawRoundRect(
+            color = armorHighlight.copy(alpha = alpha * 0.55f),
+            topLeft = Offset(gripX - halfW * 0.34f, fy + 3f),
+            size = Size(halfW * 0.42f, h * 0.022f),
+            cornerRadius = CornerRadius(6f, 6f)
+        )
+    }
+
+    // شريط السوار المضيء على المعصم متزامن مع طاقة السلاح
+    drawLine(
+        color = glowColor.copy(alpha = alpha * 0.9f),
+        start = Offset(gripX + halfW * 0.65f, gripY + h * 0.14f),
+        end = Offset(w * 0.88f, h * 0.97f),
+        strokeWidth = 3.2f,
+        cap = StrokeCap.Round
+    )
+}
+
+private fun DrawScope.drawSupportLeftHand(
+    w: Float,
+    h: Float,
+    targetX: Float,
+    targetY: Float,
+    halfW: Float,
+    glowColor: Color,
+    alpha: Float
+) {
+    val gloveDark = Color(0xFF10151E).copy(alpha = alpha)
+    val armorPlate = Color(0xFF232C3C).copy(alpha = alpha)
+    val armorEdge = Color(0xFF475569).copy(alpha = alpha)
+
+    // الساعد الأيسر القادم من أسفل اليسار نحو المقبض الأمامي
+    val leftArm = Path().apply {
+        moveTo(w * 0.04f, h * 0.96f)
+        lineTo(targetX - halfW * 0.48f, targetY - h * 0.03f)
+        lineTo(targetX + halfW * 0.12f, targetY + h * 0.11f)
+        lineTo(w * 0.22f, h * 1.06f)
+        close()
+    }
+    drawPath(
+        leftArm,
+        brush = Brush.linearGradient(
+            colors = listOf(armorPlate, gloveDark),
+            start = Offset(targetX, targetY),
+            end = Offset(w * 0.08f, h * 1.02f)
+        )
+    )
+
+    // كف الدعم القابض على أسفل السبطانة/المقبض الأمامي
+    drawRoundRect(
+        color = armorPlate,
+        topLeft = Offset(targetX - halfW * 0.56f, targetY - h * 0.02f),
+        size = Size(halfW * 0.96f, h * 0.11f),
+        cornerRadius = CornerRadius(12f, 12f)
+    )
+    drawRoundRect(
+        color = armorEdge.copy(alpha = alpha * 0.65f),
+        topLeft = Offset(targetX - halfW * 0.56f, targetY - h * 0.02f),
+        size = Size(halfW * 0.96f, h * 0.11f),
+        cornerRadius = CornerRadius(12f, 12f),
+        style = Stroke(width = 2.0f)
+    )
+    drawLine(
+        color = glowColor.copy(alpha = alpha * 0.72f),
+        start = Offset(w * 0.10f, h * 0.96f),
+        end = Offset(targetX - halfW * 0.42f, targetY + h * 0.07f),
+        strokeWidth = 2.6f,
+        cap = StrokeCap.Round
+    )
 }
 
 private fun blendColors(a: Color, b: Color, t: Float): Color {

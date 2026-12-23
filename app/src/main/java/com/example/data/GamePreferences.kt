@@ -22,7 +22,10 @@ class GamePreferences(context: Context) {
 
     var playerName: String
         get() = prefs.getString("player_name", "مقاتل-${playerId.take(3).uppercase()}") ?: "مقاتل"
-        set(value) = prefs.edit().putString("player_name", value.trim().ifEmpty { "مقاتل" }.take(16)).apply()
+        set(value) {
+            val cleaned = value.replace(Regex("[\\n\\r\\t<>]"), "").trim().ifEmpty { "مقاتل" }.take(16)
+            prefs.edit().putString("player_name", cleaned).apply()
+        }
 
     var xp: Int
         get() = prefs.getInt("xp", 0)
@@ -106,7 +109,7 @@ class GamePreferences(context: Context) {
         set(value) = prefs.edit().putBoolean("gyro_enabled", value).apply()
 
     var darkModeEnabled: Boolean
-        get() = prefs.getBoolean("dark_mode_enabled", false)
+        get() = prefs.getBoolean("dark_mode_enabled", true)
         set(value) = prefs.edit().putBoolean("dark_mode_enabled", value).apply()
 
     var hasCompletedAuthChoice: Boolean

@@ -39,10 +39,16 @@ import com.example.ui.screens.LanBattleScreen
 import com.example.ui.screens.LoadoutScreen
 import com.example.ui.screens.SeasonPassScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.network.LanNetworkManager
 import com.example.tracking.HitConfirmChannel
 import com.example.tracking.HitFlashBeacon
+import com.example.ui.components.FirstPersonBlasterView
 import com.example.ui.theme.LightWarsTheme
 import com.example.viewmodel.GameViewModel
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import java.io.BufferedReader
+import java.io.StringReader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -792,11 +798,11 @@ class LightWarsFullFeatureTest {
     fun preferences_persist_dark_mode_setting() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = GamePreferences(context)
+        assertTrue("Dark mode must default to true in v4.0.1", prefs.darkModeEnabled)
         prefs.darkModeEnabled = false
         assertFalse(prefs.darkModeEnabled)
         prefs.darkModeEnabled = true
         assertTrue(prefs.darkModeEnabled)
-        prefs.darkModeEnabled = false
     }
 
     @Test
@@ -851,8 +857,8 @@ class LightWarsFullFeatureTest {
     fun buildConfig_version_supports_official_in_place_upgrade() {
         assertEquals("com.aistudio.lightwarslan.xktpqr", BuildConfig.APPLICATION_ID)
         assertTrue("versionCode must strictly exceed v1.0", BuildConfig.VERSION_CODE > 1)
-        assertEquals(8, BuildConfig.VERSION_CODE)
-        assertEquals("4.0.0", BuildConfig.VERSION_NAME)
+        assertEquals(9, BuildConfig.VERSION_CODE)
+        assertEquals("4.0.1", BuildConfig.VERSION_NAME)
     }
 
     @Test
@@ -1182,5 +1188,66 @@ class LightWarsFullFeatureTest {
         composeTestRule.onNodeWithTag("lan_inspect_button").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithTag("lan_reload_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("lan_fire_button").assertIsDisplayed()
+    }
+
+    // =========================================================================
+    // 15) الإصدار v4.0.1 — اليد القتالية + الوضع الداكن الافتراضي + التحصين الأمني
+    // =========================================================================
+
+    @Test
+    fun v4_0_1_lan_network_sanitizes_inputs_and_enforces_bounded_line() {
+        assertEquals("مقاتل", LanNetworkManager.sanitizePlayerName("   <>\n\r\t  "))
+        val cleanName = LanNetworkManager.sanitizePlayerName("أحمد\n<script>1234567890")
+        assertFalse(cleanName.contains('\n'))
+        assertFalse(cleanName.contains('<'))
+        assertTrue(cleanName.length <= 16)
+
+        assertEquals("viper", LanNetworkManager.sanitizeBlasterId("hacked_railgun"))
+        assertEquals("gepard", LanNetworkManager.sanitizeBlasterId("gepard"))
+
+        val validReader = BufferedReader(StringReader("{\"type\":\"PING\"}\n"))
+        assertEquals("{\"type\":\"PING\"}", LanNetworkManager.readBoundedLine(validReader, maxLen = 64))
+
+        val oversized = "A".repeat(120) + "\n"
+        val oversizedReader = BufferedReader(StringReader(oversized))
+        var threw = false
+        try {
+            LanNetworkManager.readBoundedLine(oversizedReader, maxLen = 64)
+        } catch (_: IllegalArgumentException) {
+            threw = true
+        }
+        assertTrue("Oversized socket line must throw IllegalArgumentException", threw)
+    }
+
+    @Test
+    fun v4_0_1_preferences_sanitize_player_name_and_default_dark_mode() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = GamePreferences(context)
+        prefs.playerName = "  <b>بطل\nالساحة</b>  "
+        assertEquals("bبطلالساحة/b", prefs.playerName)
+        prefs.playerName = "<>\t\n"
+        assertEquals("مقاتل", prefs.playerName)
+    }
+
+    @Test
+    @Config(sdk = [36], qualifiers = "w1280dp-h800dp-land-xhdpi")
+    fun v4_0_1_first_person_blaster_renders_tactical_armored_hands_in_hip_and_ads() {
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            LightWarsTheme(darkTheme = true) {
+                FirstPersonBlasterView(
+                    weapon = LightWarsCatalog.blasterById("gepard"),
+                    customization = BlasterCustomization(finishId = "finish_gold", beamId = "beam_crimson"),
+                    muzzleFlashAlpha = 0.7f,
+                    isAimedAtTarget = true,
+                    isAds = true,
+                    inspectProgress = 0.3f,
+                    recoilKick = 0.5f,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+        }
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("first_person_blaster").assertIsDisplayed()
     }
 }
