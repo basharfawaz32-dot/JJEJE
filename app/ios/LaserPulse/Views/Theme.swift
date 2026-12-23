@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreText
 
 // MARK: - App Identity Constants
 
@@ -125,22 +126,60 @@ extension UIColor {
     }
 }
 
-// MARK: - Bundled Fonts (Alexandria, Cairo, Chakra Petch, Barlow Condensed, JetBrains Mono)
+// MARK: - Bundled Fonts (Full Arabic+Latin Alexandria & Cairo, Barlow Condensed, Chakra Petch, JetBrains Mono)
 
 enum LWFont {
-    private static func safe(_ name: String, size: CGFloat, weight: Font.Weight) -> Font {
-        if UIFont(name: name, size: size) != nil {
-            return .custom(name, size: size)
+    private static let wghtAxis = NSNumber(value: 0x77676874) // 'wght'
+
+    private static func numericWeight(_ weight: Font.Weight) -> CGFloat {
+        switch weight {
+        case .ultraLight: return 200
+        case .thin: return 300
+        case .light: return 300
+        case .regular: return 400
+        case .medium: return 500
+        case .semibold: return 600
+        case .bold: return 700
+        case .heavy: return 800
+        case .black: return 900
+        default: return 400
+        }
+    }
+
+    private static func safe(_ name: String, size: CGFloat, weight: Font.Weight, variableWeight: Bool = false) -> Font {
+        if variableWeight, let base = UIFont(name: name, size: size) {
+            let varKey = UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String)
+            let desc = base.fontDescriptor.addingAttributes([
+                varKey: [wghtAxis: numericWeight(weight)]
+            ])
+            return Font(UIFont(descriptor: desc, size: size))
+        }
+        if let uiFont = UIFont(name: name, size: size) {
+            return Font(uiFont)
         }
         return .system(size: size, weight: weight)
     }
 
+    static func containsArabic(_ text: String) -> Bool {
+        for scalar in text.unicodeScalars {
+            let v = scalar.value
+            if (0x0600...0x06FF).contains(v) ||
+               (0x0750...0x077F).contains(v) ||
+               (0x08A0...0x08FF).contains(v) ||
+               (0xFB50...0xFDFF).contains(v) ||
+               (0xFE70...0xFEFF).contains(v) {
+                return true
+            }
+        }
+        return false
+    }
+
     static func alexandria(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
-        safe("Alexandria-Regular", size: size, weight: weight)
+        safe("Alexandria-Regular", size: size, weight: weight, variableWeight: true)
     }
 
     static func cairo(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
-        safe("Cairo-Regular", size: size, weight: weight)
+        safe("Cairo-Regular", size: size, weight: weight, variableWeight: true)
     }
 
     static func chakra(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
@@ -153,6 +192,13 @@ enum LWFont {
 
     static func mono(_ size: CGFloat, weight: Font.Weight = .medium) -> Font {
         safe("JetBrainsMono-Regular", size: size, weight: weight)
+    }
+
+    static func badgeValue(_ text: String, size: CGFloat, weight: Font.Weight = .black) -> Font {
+        if containsArabic(text) {
+            return alexandria(max(10, size - 2), weight: weight)
+        }
+        return barlow(size, weight: weight)
     }
 }
 
@@ -331,8 +377,9 @@ struct BroadcastTagPill: View {
             .font(LWFont.alexandria(10, weight: .black))
             .foregroundColor(contentColor)
             .lineLimit(1)
+            .minimumScaleFactor(0.8)
             .padding(.horizontal, 10)
-            .padding(.vertical, 4)
+            .padding(.vertical, 5)
             .background(SlantedPlateShape(skew: 6).fill(backgroundColor))
     }
 }
@@ -424,17 +471,20 @@ struct TacticalStatBadge: View {
 
     var body: some View {
         let shape = ChamferedRectShape(cut: 7)
+        let isArabic = LWFont.containsArabic(value)
         HStack(spacing: 8) {
             Rectangle().fill(accent).frame(width: 3.5, height: 26)
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 1) {
                 Text(label)
                     .font(LWFont.cairo(9, weight: .bold))
                     .foregroundColor(pal.studioMuted)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.78)
                 Text(value)
-                    .font(LWFont.barlow(value.count > 14 ? 11 : 16, weight: .black))
+                    .font(LWFont.badgeValue(value, size: isArabic ? (value.count > 12 ? 12 : 14) : (value.count > 14 ? 11 : 16), weight: .black))
                     .foregroundColor(pal.studioInk)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.72)
             }
         }
         .padding(.horizontal, 10)
@@ -579,7 +629,7 @@ struct LWTopHeader: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Button(action: onBack) {
-                    Image(systemName: "arrow.forward")
+                    Image(systemName: "arrow.backward")
                         .font(.system(size: 17, weight: .bold))
                         .foregroundColor(LWPalette.broadcastWhite)
                         .frame(width: 48, height: 48)

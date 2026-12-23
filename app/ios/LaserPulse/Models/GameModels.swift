@@ -596,11 +596,29 @@ struct MatchResultSummary {
 }
 
 struct FriendItem: Identifiable, Codable, Equatable {
-    var id: String { friendCode }
+    var id: String { friendUid.isEmpty ? friendCode : friendUid }
+    var friendUid: String = ""
     var displayName: String
     var friendCode: String
     var level: Int
     var wins: Int
+
+    init(friendUid: String = "", displayName: String, friendCode: String, level: Int, wins: Int) {
+        self.friendUid = friendUid
+        self.displayName = displayName
+        self.friendCode = friendCode
+        self.level = level
+        self.wins = wins
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.friendUid = try c.decodeIfPresent(String.self, forKey: .friendUid) ?? ""
+        self.displayName = try c.decode(String.self, forKey: .displayName)
+        self.friendCode = try c.decode(String.self, forKey: .friendCode)
+        self.level = try c.decode(Int.self, forKey: .level)
+        self.wins = try c.decode(Int.self, forKey: .wins)
+    }
 }
 
 struct LeaderboardEntry: Identifiable, Codable, Equatable {
@@ -620,7 +638,13 @@ final class GameStore: ObservableObject {
     @Published var screen: GameScreen = .home
     @Published var hasCompletedAuthChoice: Bool = false
     @Published var isGuest: Bool = true
+    @Published var authUid: String? = nil
     @Published var authEmail: String? = nil
+    @Published var authPhotoUrl: String? = nil
+    @Published var authLoading: Bool = false
+    @Published var authErrorMessage: String? = nil
+    @Published var showGoogleClientSetupSheet: Bool = false
+    @Published var configuredIosClientId: String = ""
 
     @Published var playerId: String
     @Published var playerName: String = "مقاتل"
@@ -682,7 +706,8 @@ final class GameStore: ObservableObject {
     var activeBeam: GunsmithItem? { GunsmithCatalog.item(id: customization.beamId) }
     var activeCharm: GunsmithItem? { GunsmithCatalog.item(id: customization.charmId) }
     var activeTagCard: GunsmithItem? { GunsmithCatalog.item(id: customization.tagCardId) }
-    var isGoogleSignedIn: Bool { !isGuest && authEmail != nil }
+    var isGoogleSignedIn: Bool { !isGuest && authUid != nil }
+    var hasResolvedGoogleIosClientId: Bool { FirebaseRestService.shared.resolvedGoogleIosClientId() != nil }
     var localRank: Int { leaderboard.first(where: { $0.isLocal })?.rank ?? 1 }
     var xpForNextLevel: Int { 150 + (level - 1) * 100 }
     var xpProgress: Double { min(1, max(0, Double(xp) / Double(max(1, xpForNextLevel)))) }
@@ -701,12 +726,28 @@ final class GameStore: ObservableObject {
         ammoInMag = selectedBlaster.magazineSize
         syncLocalLeaderboard()
         fetchGlobalLeaderboard()
+        if isGoogleSignedIn {
+            syncCloudProgress()
+            refreshCloudFriends()
+        }
     }
 
     func load() {
         hasCompletedAuthChoice = defaults.bool(forKey: "lp_auth_done")
-        isGuest = defaults.object(forKey: "lp_is_guest") as? Bool ?? true
-        authEmail = defaults.string(forKey: "lp_auth_email")
+        configuredIosClientId = FirebaseRestService.shared.resolvedGoogleIosClientId() ?? ""
+        if let restored = FirebaseRestService.shared.restoredSession() {
+            isGuest = false
+            authUid = restored.uid
+            authEmail = restored.email
+            authPhotoUrl = restored.photoUrl
+            playerId = restored.uid
+            defaults.set(restored.uid, forKey: "lp_player_id")
+        } else {
+            isGuest = true
+            authUid = nil
+            authEmail = nil
+            authPhotoUrl = nil
+        }
         if let n = defaults.string(forKey: "lp_player_name"), !n.isEmpty { playerName = n }
         if let code = defaults.string(forKey: "lp_friend_code"), !code.isEmpty {
             myFriendCode = code
@@ -795,10 +836,155 @@ final class GameStore: ObservableObject {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { playerName = sanitizePlayerName(trimmed) }
         isGuest = true
+        authUid = nil
         authEmail = nil
+        authPhotoUrl = nil
+        authErrorMessage = nil
         hasCompletedAuthChoice = true
         save()
         fetchGlobalLeaderboard()
+    }
+
+    func signInWithGoogle(iosClientIdOverride: String? = nil) {
+        guard !authLoading else { return }
+        authLoading = true
+        authErrorMessage = nil
+        Task {
+            do {
+                let session = try await FirebaseRestService.shared.signInWithGoogle(clientIdOverride: iosClientIdOverride)
+                let cloudProfile = try? await FirebaseRestService.shared.loadUserProfile()
+
+                await MainActor.run {
+                    self.configuredIosClientId = FirebaseRestService.shared.resolvedGoogleIosClientId() ?? ""
+                    self.showGoogleClientSetupSheet = false
+                    self.authUid = session.uid
+                    self.authEmail = session.email
+                    self.authPhotoUrl = session.photoUrl
+                    self.isGuest = false
+                    self.hasCompletedAuthChoice = true
+                    self.playerId = session.uid
+                    self.defaults.set(session.uid, forKey: "lp_player_id")
+
+                    if let cp = cloudProfile {
+                        self.level = max(self.level, cp.level)
+                        self.xp = max(self.xp, cp.xp)
+                        self.totalWins = max(self.totalWins, cp.wins)
+                        self.totalEliminations = max(self.totalEliminations, cp.eliminations)
+                        if !cp.friendCode.isEmpty {
+                            self.myFriendCode = cp.friendCode
+                            self.defaults.set(cp.friendCode, forKey: "lp_friend_code")
+                        }
+                        if self.playerName == "مقاتل" {
+                            self.playerName = cp.displayName
+                        }
+                    } else if self.playerName == "مقاتل", let dn = session.displayName, !dn.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        self.playerName = self.sanitizePlayerName(dn)
+                    }
+
+                    self.authLoading = false
+                    self.authErrorMessage = nil
+                    self.save()
+                    self.showToast("تم تسجيل الدخول بحساب قوقل بنجاح!")
+                }
+
+                try? await FirebaseRestService.shared.syncProfileAndLeaderboard(
+                    displayName: await MainActor.run { self.playerName },
+                    friendCode: await MainActor.run { self.myFriendCode },
+                    level: await MainActor.run { self.level },
+                    xp: await MainActor.run { self.xp },
+                    wins: await MainActor.run { self.totalWins },
+                    eliminations: await MainActor.run { self.totalEliminations },
+                    unlockedBlastersCount: await MainActor.run { self.unlockedBlasterIds.count },
+                    tagCardId: await MainActor.run { self.customization.tagCardId },
+                    photoUrl: session.photoUrl
+                )
+                await MainActor.run {
+                    self.fetchGlobalLeaderboard()
+                    self.refreshCloudFriends()
+                }
+            } catch let authErr as FirebaseAuthError {
+                await MainActor.run {
+                    self.authLoading = false
+                    switch authErr {
+                    case .missingIosClientId:
+                        self.showGoogleClientSetupSheet = true
+                    case .cancelled:
+                        self.authErrorMessage = nil
+                    default:
+                        self.authErrorMessage = authErr.localizedDescription
+                    }
+                }
+            } catch {
+                await MainActor.run {
+                    self.authLoading = false
+                    self.authErrorMessage = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func signOutGoogle() {
+        FirebaseRestService.shared.signOut()
+        isGuest = true
+        authUid = nil
+        authEmail = nil
+        authPhotoUrl = nil
+        authErrorMessage = nil
+        let guestFallback = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8))
+        playerId = guestFallback
+        defaults.set(guestFallback, forKey: "lp_player_id")
+        save()
+        fetchGlobalLeaderboard()
+        showToast("تم تسجيل الخروج والعودة لوضع الضيف")
+    }
+
+    func syncCloudProgress() {
+        guard isGoogleSignedIn else { return }
+        let nameSnapshot = playerName
+        let codeSnapshot = myFriendCode
+        let levelSnapshot = level
+        let xpSnapshot = xp
+        let winsSnapshot = totalWins
+        let elimsSnapshot = totalEliminations
+        let blastersCount = unlockedBlasterIds.count
+        let cardSnapshot = customization.tagCardId
+        let photoSnapshot = authPhotoUrl
+        Task {
+            try? await FirebaseRestService.shared.syncProfileAndLeaderboard(
+                displayName: nameSnapshot,
+                friendCode: codeSnapshot,
+                level: levelSnapshot,
+                xp: xpSnapshot,
+                wins: winsSnapshot,
+                eliminations: elimsSnapshot,
+                unlockedBlastersCount: blastersCount,
+                tagCardId: cardSnapshot,
+                photoUrl: photoSnapshot
+            )
+            await MainActor.run {
+                self.fetchGlobalLeaderboard()
+            }
+        }
+    }
+
+    func refreshCloudFriends() {
+        guard isGoogleSignedIn else { return }
+        Task {
+            if let list = try? await FirebaseRestService.shared.fetchFriends() {
+                await MainActor.run {
+                    self.friends = list.map {
+                        FriendItem(
+                            friendUid: $0.friendUid,
+                            displayName: $0.displayName,
+                            friendCode: $0.friendCode,
+                            level: $0.level,
+                            wins: $0.wins
+                        )
+                    }
+                    self.save()
+                }
+            }
+        }
     }
 
     func fetchGlobalLeaderboard() {
@@ -921,6 +1107,38 @@ final class GameStore: ObservableObject {
             showToast("أدخل كود صديق صحيح")
             return
         }
+        if isGoogleSignedIn {
+            guard clean.count == 6 else {
+                showToast("أدخل كود صديق صحيح مكوّن من 6 أحرف/أرقام")
+                return
+            }
+            Task {
+                do {
+                    let added = try await FirebaseRestService.shared.lookupAndAddFriendByCode(clean)
+                    await MainActor.run {
+                        let item = FriendItem(
+                            friendUid: added.friendUid,
+                            displayName: added.displayName,
+                            friendCode: added.friendCode,
+                            level: added.level,
+                            wins: added.wins
+                        )
+                        if let idx = self.friends.firstIndex(where: { $0.friendUid == added.friendUid || $0.friendCode == added.friendCode }) {
+                            self.friends[idx] = item
+                        } else {
+                            self.friends.append(item)
+                        }
+                        self.save()
+                        self.showToast("تمت إضافة \(added.displayName) سحابياً!")
+                    }
+                } catch {
+                    await MainActor.run {
+                        self.showToast(error.localizedDescription)
+                    }
+                }
+            }
+            return
+        }
         guard !friends.contains(where: { $0.friendCode == clean }) else {
             showToast("الصديق مضاف مسبقاً")
             return
@@ -931,9 +1149,52 @@ final class GameStore: ObservableObject {
         showToast("تمت إضافة الصديق!")
     }
 
+    func addFriendFromLeaderboard(_ entry: LeaderboardEntry) {
+        guard isGoogleSignedIn else {
+            showToast("سجّل الدخول عبر قوقل لإضافة لاعبين من المتصدرين")
+            return
+        }
+        Task {
+            do {
+                let added = try await FirebaseRestService.shared.addFriendFromLeaderboard(entry)
+                await MainActor.run {
+                    let item = FriendItem(
+                        friendUid: added.friendUid,
+                        displayName: added.displayName,
+                        friendCode: added.friendCode,
+                        level: added.level,
+                        wins: added.wins
+                    )
+                    if let idx = self.friends.firstIndex(where: { $0.friendUid == added.friendUid }) {
+                        self.friends[idx] = item
+                    } else {
+                        self.friends.append(item)
+                    }
+                    self.save()
+                    self.showToast("تمت إضافة \(added.displayName) إلى أصدقائك!")
+                }
+            } catch {
+                await MainActor.run {
+                    self.showToast(error.localizedDescription)
+                }
+            }
+        }
+    }
+
     func removeFriend(_ friend: FriendItem) {
-        friends.removeAll { $0.friendCode == friend.friendCode }
+        friends.removeAll {
+            if !friend.friendUid.isEmpty && !$0.friendUid.isEmpty {
+                return $0.friendUid == friend.friendUid
+            }
+            return $0.friendCode == friend.friendCode
+        }
         save()
+        if isGoogleSignedIn && !friend.friendUid.isEmpty {
+            let uidToRemove = friend.friendUid
+            Task {
+                try? await FirebaseRestService.shared.removeFriend(friendUid: uidToRemove)
+            }
+        }
     }
 
     func syncLocalLeaderboard() {

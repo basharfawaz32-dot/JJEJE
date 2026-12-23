@@ -413,13 +413,13 @@ struct LanBattleView: View {
                             let alpha = lan.players.filter { $0.team == .alpha }.reduce(0) { $0 + $1.eliminations }
                             let bravo = lan.players.filter { $0.team == .bravo }.reduce(0) { $0 + $1.eliminations }
                             Text("ألفا \(alpha)")
-                                .font(LWFont.chakra(15, weight: .bold))
+                                .font(LWFont.alexandria(14, weight: .black))
                                 .foregroundColor(Color(hex: 0x29A0FF))
                             Text(formatTime(lan.timeRemainingSec))
                                 .font(LWFont.mono(16, weight: .bold))
                                 .foregroundColor(.white)
                             Text("\(bravo) برافو")
-                                .font(LWFont.chakra(15, weight: .bold))
+                                .font(LWFont.alexandria(14, weight: .black))
                                 .foregroundColor(Color(hex: 0xFF3B52))
                         } else {
                             Text(formatTime(lan.timeRemainingSec))
@@ -711,6 +711,9 @@ struct MatchResultView: View {
                 .frame(maxWidth: .infinity)
             }
             .padding(20)
+        }
+        .onAppear {
+            store.syncCloudProgress()
         }
     }
 }
