@@ -38,8 +38,13 @@ sealed interface GoogleAuthOutcome {
 }
 
 object GoogleAuthHelper {
-    private fun webClientId(context: Context): String =
-        context.getString(R.string.default_web_client_id)
+    private fun webClientId(context: Context): String {
+        return try {
+            context.getString(R.string.default_web_client_id)
+        } catch (_: Exception) {
+            "550427041031-r0d9hck0u6e5490mm7plg9bejjq2psb8.apps.googleusercontent.com"
+        }
+    }
 
     suspend fun attemptAutoSignIn(context: Context): GoogleAuthOutcome {
         val activity = context.findActivity() ?: return GoogleAuthOutcome.Cancelled
