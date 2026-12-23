@@ -351,7 +351,8 @@ enum Scene3DBuilders {
             let fgGeo = SCNBox(width: 0.028, height: custom.gripId == "grip_angled" ? 0.048 : 0.085, length: 0.034, chamferRadius: 0.006)
             fgGeo.materials = [gripMat]
             let fg = SCNNode(geometry: fgGeo)
-            fg.position = SCNVector3(0, -bodyH * 0.5 - (custom.gripId == "grip_angled" ? 0.022 : 0.040), gripZ)
+            let fgOffsetY = Float(-bodyH * 0.5) - (custom.gripId == "grip_angled" ? Float(0.022) : Float(0.040))
+            fg.position = SCNVector3(0, fgOffsetY, gripZ)
             fg.eulerAngles.x = custom.gripId == "grip_angled" ? -0.58 : -0.10
             root.addChildNode(fg)
 
@@ -533,7 +534,8 @@ enum Scene3DBuilders {
             let hornCount = min(4, 2 + (bossIndex / 4))
             for i in 0..<hornCount {
                 let t = Float(i) / Float(max(1, hornCount - 1)) - 0.5
-                let horn = SCNNode(geometry: SCNCone(topRadius: 0.006, bottomRadius: 0.042, height: 0.18 + Float(bossIndex) * 0.008))
+                let hornHeight = CGFloat(0.18 + Float(bossIndex) * 0.008)
+                let horn = SCNNode(geometry: SCNCone(topRadius: 0.006, bottomRadius: 0.042, height: hornHeight))
                 horn.geometry?.materials = [accentMat]
                 horn.position = SCNVector3(t * 0.38, 0.22, 0.02)
                 horn.eulerAngles.z = -t * 0.55

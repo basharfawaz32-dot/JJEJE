@@ -36,4 +36,3 @@ targets:
         SWIFT_OPTIMIZATION_LEVEL: "-O"
     scheme:
       testTargets: []
-      archiveConfig: Release

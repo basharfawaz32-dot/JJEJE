@@ -1,0 +1,74 @@
+﻿2026-12-23T09:18:25.5845560Z ##[group]Run actions/checkout@v4
+2026-12-23T09:18:25.5846260Z with:
+2026-12-23T09:18:25.5846710Z   repository: basharfawaz32-dot/JJEJE
+2026-12-23T09:18:25.5850050Z   token: ***
+2026-12-23T09:18:25.5859370Z   ssh-strict: true
+2026-12-23T09:18:25.5859830Z   ssh-user: git
+2026-12-23T09:18:25.5860250Z   persist-credentials: true
+2026-12-23T09:18:25.5860750Z   clean: true
+2026-12-23T09:18:25.5861160Z   sparse-checkout-cone-mode: true
+2026-12-23T09:18:25.5861680Z   fetch-depth: 1
+2026-12-23T09:18:25.5862090Z   fetch-tags: false
+2026-12-23T09:18:25.5862540Z   show-progress: true
+2026-12-23T09:18:25.5863150Z   lfs: false
+2026-12-23T09:18:25.5863570Z   submodules: false
+2026-12-23T09:18:25.5863980Z   set-safe-directory: true
+2026-12-23T09:18:25.5864390Z   allow-unsafe-pr-checkout: false
+2026-12-23T09:18:25.5865030Z ##[endgroup]
+2026-12-23T09:18:25.7244770Z Syncing repository: basharfawaz32-dot/JJEJE
+2026-12-23T09:18:25.7246260Z ##[group]Getting Git version info
+2026-12-23T09:18:25.7246870Z Working directory is '/Users/runner/work/JJEJE/JJEJE'
+2026-12-23T09:18:25.7248000Z [command]/opt/homebrew/bin/git version
+2026-12-23T09:18:25.7482630Z git version 2.56.1
+2026-12-23T09:18:25.7494460Z ##[endgroup]
+2026-12-23T09:18:25.7504120Z Copying '/Users/runner/.gitconfig' to '/Users/runner/work/_temp/69819f05-e299-4409-afe9-e37dc1f85100/.gitconfig'
+2026-12-23T09:18:25.7512020Z Temporarily overriding HOME='/Users/runner/work/_temp/69819f05-e299-4409-afe9-e37dc1f85100' before making global git config changes
+2026-12-23T09:18:25.7513120Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-23T09:18:25.7515130Z [command]/opt/homebrew/bin/git config --global --add safe.directory /Users/runner/work/JJEJE/JJEJE
+2026-12-23T09:18:25.7613260Z Deleting the contents of '/Users/runner/work/JJEJE/JJEJE'
+2026-12-23T09:18:25.7626110Z ##[group]Initializing the repository
+2026-12-23T09:18:25.7626890Z [command]/opt/homebrew/bin/git init /Users/runner/work/JJEJE/JJEJE
+2026-12-23T09:18:25.7805860Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-23T09:18:25.7807080Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-23T09:18:25.7807790Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-23T09:18:25.7808530Z hint: call:
+2026-12-23T09:18:25.7808960Z hint:
+2026-12-23T09:18:25.7809420Z hint: 	git config --global init.defaultBranch <name>
+2026-12-23T09:18:25.7809870Z hint:
+2026-12-23T09:18:25.7810440Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-23T09:18:25.7811400Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-23T09:18:25.7812120Z hint:
+2026-12-23T09:18:25.7812530Z hint: 	git branch -m <name>
+2026-12-23T09:18:25.7812890Z hint:
+2026-12-23T09:18:25.7813490Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-23T09:18:25.7814470Z Initialized empty Git repository in /Users/runner/work/JJEJE/JJEJE/.git/
+2026-12-23T09:18:25.7819480Z [command]/opt/homebrew/bin/git remote add origin https://github.com/basharfawaz32-dot/JJEJE
+2026-12-23T09:18:25.7884950Z ##[endgroup]
+2026-12-23T09:18:25.7885790Z ##[group]Disabling automatic garbage collection
+2026-12-23T09:18:25.7888690Z [command]/opt/homebrew/bin/git config --local gc.auto 0
+2026-12-23T09:18:25.7956100Z ##[endgroup]
+2026-12-23T09:18:25.7956890Z ##[group]Setting up auth
+2026-12-23T09:18:25.7960920Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-23T09:18:25.8033040Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-23T09:18:25.8848700Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-23T09:18:25.8897470Z [command]/opt/homebrew/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-23T09:18:25.9592590Z [command]/opt/homebrew/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-23T09:18:25.9657650Z [command]/opt/homebrew/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-23T09:18:26.0348950Z [command]/opt/homebrew/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-23T09:18:26.0405470Z ##[endgroup]
+2026-12-23T09:18:26.0406240Z ##[group]Fetching the repository
+2026-12-23T09:18:26.0411890Z [command]/opt/homebrew/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +efe1aaba0e56ac3811ba993055403bd5c5bb3197:refs/remotes/origin/main
+2026-12-23T09:18:28.3252980Z From https://github.com/basharfawaz32-dot/JJEJE
+2026-12-23T09:18:28.3254420Z  * [new ref]         efe1aaba0e56ac3811ba993055403bd5c5bb3197 -> origin/main
+2026-12-23T09:18:28.3256670Z ##[endgroup]
+2026-12-23T09:18:28.3257560Z ##[group]Determining the checkout info
+2026-12-23T09:18:28.3258400Z ##[endgroup]
+2026-12-23T09:18:28.3261420Z [command]/opt/homebrew/bin/git sparse-checkout disable
+2026-12-23T09:18:28.3332460Z [command]/opt/homebrew/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-23T09:18:28.3382470Z ##[group]Checking out the ref
+2026-12-23T09:18:28.3389670Z [command]/opt/homebrew/bin/git checkout --progress --force -B main refs/remotes/origin/main
+2026-12-23T09:18:28.4121960Z Switched to a new branch 'main'
+2026-12-23T09:18:28.4124550Z branch 'main' set up to track 'origin/main'.
+2026-12-23T09:18:28.4130440Z ##[endgroup]
+2026-12-23T09:18:28.4207550Z [command]/opt/homebrew/bin/git log -1 --format=%H
+2026-12-23T09:18:28.4259380Z efe1aaba0e56ac3811ba993055403bd5c5bb3197

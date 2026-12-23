@@ -683,8 +683,8 @@ final class ArBattleEngine: NSObject, ObservableObject, ARSCNViewDelegate, ARSes
         rig.muzzleLight.intensity = 900
         let fade = SCNAction.fadeOut(duration: 0.055)
         rig.muzzleFlash.runAction(fade)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak rig] in
-            rig?.muzzleLight.intensity = 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak light = rig.muzzleLight] in
+            light?.intensity = 0
         }
     }
 

@@ -674,7 +674,7 @@ struct LanLobbyView: View {
                         Text("إيقاف")
                             .font(.system(size: 14, weight: .black))
                             .foregroundColor(.white)
-                            .frame(width: 90, minHeight: 50)
+                            .frame(width: 90, height: 50)
                             .background(ChamferedShape(cut: 10).fill(Theme.crimson))
                     }
                 }

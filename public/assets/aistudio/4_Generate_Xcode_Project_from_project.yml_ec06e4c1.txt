@@ -1,0 +1,16 @@
+﻿2026-12-23T09:18:32.6165520Z ##[group]Run xcodegen generate
+2026-12-23T09:18:32.6165740Z [36;1mxcodegen generate[0m
+2026-12-23T09:18:32.6165990Z [36;1mls -la LaserPulse.xcodeproj[0m
+2026-12-23T09:18:32.6194410Z shell: /bin/bash -e {0}
+2026-12-23T09:18:32.6202280Z ##[endgroup]
+2026-12-23T09:18:32.6572000Z Warning: Unknown key "archiveConfig" in targets.LaserPulse.scheme will be ignored
+2026-12-23T09:18:32.6581550Z ⚙️  Generating plists...
+2026-12-23T09:18:32.6581850Z ⚙️  Generating project...
+2026-12-23T09:18:32.6662860Z ⚙️  Writing project...
+2026-12-23T09:18:32.6719330Z Created project at /Users/runner/work/JJEJE/JJEJE/app/ios/LaserPulse.xcodeproj
+2026-12-23T09:18:32.6761730Z total 32
+2026-12-23T09:18:32.6762150Z drwxr-xr-x  5 runner  staff    160 Dec 23 09:18 .
+2026-12-23T09:18:32.6762420Z drwxr-xr-x  5 runner  staff    160 Dec 23 09:18 ..
+2026-12-23T09:18:32.6762770Z -rw-r--r--  1 runner  staff  14617 Dec 23 09:18 project.pbxproj
+2026-12-23T09:18:32.6763120Z drwxr-xr-x  3 runner  staff     96 Dec 23 09:18 project.xcworkspace
+2026-12-23T09:18:32.6763620Z drwxr-xr-x  3 runner  staff     96 Dec 23 09:18 xcshareddata

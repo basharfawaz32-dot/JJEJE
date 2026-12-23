@@ -1,0 +1,13 @@
+﻿2026-12-23T09:18:28.4426250Z ##[group]Run xcodebuild -version
+2026-12-23T09:18:28.4427380Z [36;1mxcodebuild -version[0m
+2026-12-23T09:18:28.4428240Z [36;1mbrew install xcodegen[0m
+2026-12-23T09:18:28.4462180Z shell: /bin/bash -e {0}
+2026-12-23T09:18:28.4462860Z ##[endgroup]
+2026-12-23T09:18:28.5425990Z Xcode 26.6
+2026-12-23T09:18:28.5427140Z Build version 17F113
+2026-12-23T09:18:30.0954160Z [32m==>[0m [1mDownloading bottle manifests[0m
+2026-12-23T09:18:30.1216840Z ✔︎ Bottle Manifest xcodegen (2.49.1)
+2026-12-23T09:18:30.1572590Z [32m==>[0m [1mFetching downloads for: [32mxcodegen[39m[0m
+2026-12-23T09:18:32.0481200Z ✔︎ Bottle xcodegen (2.49.1)
+2026-12-23T09:18:32.0508030Z [34m==>[0m [1mPouring xcodegen--2.49.1.arm64_tahoe.bottle.tar.gz[0m
+2026-12-23T09:18:32.6058340Z 🍺  /opt/homebrew/Cellar/xcodegen/2.49.1: 38 files, 10MB
