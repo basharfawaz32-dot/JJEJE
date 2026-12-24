@@ -669,7 +669,7 @@ fun PlayerIdentityCaptureModal(
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = {
                                         val compact = resolvedSig?.let { s ->
-                                            if (includeFace) s else s.copy(faceHue = -1f, faceSat = -1f, faceVal = -1f)
+                                            if (includeFace) s else s.withoutFace()
                                         }?.toCompactString()
                                         if (!compact.isNullOrBlank()) {
                                             onCaptured(compact)

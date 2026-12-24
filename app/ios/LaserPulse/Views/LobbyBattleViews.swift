@@ -324,73 +324,73 @@ struct JoinLobbyView: View {
                         }
 
                         LWCard(accent: pal.tungstenGold, padding: 14) {
-                            VStack(alignment: .leading, spacing: 10) {
-                                TacticalSectionHeader(title: "الاتصال المباشر بعنوان الشبكة", accent: pal.tungstenGold)
+                            ScrollView(showsIndicators: false) {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    TacticalSectionHeader(title: "الاتصال المباشر بعنوان الشبكة", accent: pal.tungstenGold)
 
-                                TextField("مثال: 192.168.1.24", text: $manualIp)
-                                    .font(LWFont.mono(14))
-                                    .keyboardType(.numbersAndPunctuation)
-                                    .padding(.horizontal, 12)
-                                    .frame(minHeight: 48)
-                                    .background(pal.studioPanel)
-                                    .clipShape(ChamferedRectShape(cut: 8))
-                                    .foregroundColor(pal.studioInk)
+                                    TextField("مثال: 192.168.1.24", text: $manualIp)
+                                        .font(LWFont.mono(14))
+                                        .keyboardType(.numbersAndPunctuation)
+                                        .padding(.horizontal, 12)
+                                        .frame(minHeight: 48)
+                                        .background(pal.studioPanel)
+                                        .clipShape(ChamferedRectShape(cut: 8))
+                                        .foregroundColor(pal.studioInk)
 
-                                LWPrimaryButton(title: "اتصال الآن", icon: "bolt.horizontal.fill", color: pal.alphaBlue, compact: true) {
-                                    lan.joinRoom(ip: manualIp, store: store)
-                                }
-
-                                let hasCaptured = !(lan.players.first(where: { $0.id == store.playerId })?.outfitSigCompact.isEmpty ?? true) || store.outfitCaptured
-                                Button {
-                                    SoundEngine.shared.playUiClick()
-                                    store.showIdentityScanner = true
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: hasCaptured ? "checkmark.circle.fill" : "camera.fill")
-                                            .font(.system(size: 14, weight: .bold))
-                                        Text(hasCaptured ? "تم حفظ بصمة التعرّف ✓ (تحديث)" : "تصوير الهوية أو الملابس للتعرّف")
-                                            .font(LWFont.alexandria(11, weight: .black))
-                                            .lineLimit(1)
+                                    LWPrimaryButton(title: "اتصال الآن", icon: "bolt.horizontal.fill", color: pal.alphaBlue, compact: true) {
+                                        lan.joinRoom(ip: manualIp, store: store)
                                     }
-                                    .foregroundColor(hasCaptured ? pal.tacticalGreen : pal.tungstenGold)
-                                    .frame(maxWidth: .infinity, minHeight: 48)
-                                    .background(RoundedRectangle(cornerRadius: 10).fill(hasCaptured ? pal.tacticalGreen.opacity(0.20) : pal.studioPanel))
-                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(hasCaptured ? pal.tacticalGreen : pal.tungstenGold.opacity(0.75), lineWidth: 1.2))
-                                }
-                                .buttonStyle(.plain)
 
-                                if lan.isConnecting {
-                                    HStack(spacing: 8) {
-                                        ProgressView()
-                                            .tint(pal.alphaBlue)
-                                        Text(lan.statusMessage ?? "جاري الاتصال...")
-                                            .font(LWFont.cairo(11, weight: .bold))
-                                            .foregroundColor(pal.alphaBlue)
+                                    let hasCaptured = !(lan.players.first(where: { $0.id == store.playerId })?.outfitSigCompact.isEmpty ?? true) || store.outfitCaptured
+                                    Button {
+                                        SoundEngine.shared.playUiClick()
+                                        store.showIdentityScanner = true
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: hasCaptured ? "checkmark.circle.fill" : "camera.fill")
+                                                .font(.system(size: 14, weight: .bold))
+                                            Text(hasCaptured ? "تم حفظ بصمة التعرّف ✓ (تحديث)" : "تصوير الهوية أو الملابس للتعرّف")
+                                                .font(LWFont.alexandria(11, weight: .black))
+                                                .lineLimit(1)
+                                        }
+                                        .foregroundColor(hasCaptured ? pal.tacticalGreen : pal.tungstenGold)
+                                        .frame(maxWidth: .infinity, minHeight: 48)
+                                        .background(RoundedRectangle(cornerRadius: 10).fill(hasCaptured ? pal.tacticalGreen.opacity(0.20) : pal.studioPanel))
+                                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(hasCaptured ? pal.tacticalGreen : pal.tungstenGold.opacity(0.75), lineWidth: 1.2))
                                     }
-                                } else if let status = lan.statusMessage {
-                                    let isError = status.contains("تعذر") || status.contains("انتهت") || status.contains("أدخل")
-                                    Text(status)
-                                        .font(LWFont.cairo(11, weight: .semibold))
-                                        .foregroundColor(isError ? pal.broadcastRed : pal.tungstenGold)
-                                }
+                                    .buttonStyle(.plain)
 
-                                if lan.isConnectedToHost {
-                                    LWCard(accent: pal.tacticalGreen, padding: 8) {
-                                        VStack(alignment: .leading, spacing: 6) {
-                                            HStack {
-                                                Text("متصل: \(lan.roomCode) (\(lan.players.count)/\(lan.config.maxPlayers))")
-                                                    .font(LWFont.alexandria(11, weight: .bold))
-                                                    .foregroundColor(pal.tacticalGreen)
-                                                Spacer()
-                                                if lan.config.mode.isTeamMode {
-                                                    Button("تبديل الفريق") {
-                                                        SoundEngine.shared.playUiClick()
-                                                        lan.toggleLocalTeam()
+                                    if lan.isConnecting {
+                                        HStack(spacing: 8) {
+                                            ProgressView()
+                                                .tint(pal.alphaBlue)
+                                            Text(lan.statusMessage ?? "جاري الاتصال...")
+                                                .font(LWFont.cairo(11, weight: .bold))
+                                                .foregroundColor(pal.alphaBlue)
+                                        }
+                                    } else if let status = lan.statusMessage {
+                                        let isError = status.contains("تعذر") || status.contains("انتهت") || status.contains("أدخل")
+                                        Text(status)
+                                            .font(LWFont.cairo(11, weight: .semibold))
+                                            .foregroundColor(isError ? pal.broadcastRed : pal.tungstenGold)
+                                    }
+
+                                    if lan.isConnectedToHost {
+                                        LWCard(accent: pal.tacticalGreen, padding: 8) {
+                                            VStack(alignment: .leading, spacing: 6) {
+                                                HStack {
+                                                    Text("متصل: \(lan.roomCode) (\(lan.players.count)/\(lan.config.maxPlayers))")
+                                                        .font(LWFont.alexandria(11, weight: .bold))
+                                                        .foregroundColor(pal.tacticalGreen)
+                                                    Spacer()
+                                                    if lan.config.mode.isTeamMode {
+                                                        Button("تبديل الفريق") {
+                                                            SoundEngine.shared.playUiClick()
+                                                            lan.toggleLocalTeam()
+                                                        }
+                                                        .font(LWFont.cairo(10, weight: .bold))
                                                     }
-                                                    .font(LWFont.cairo(10, weight: .bold))
                                                 }
-                                            }
-                                            ScrollView {
                                                 VStack(spacing: 4) {
                                                     ForEach(lan.players) { p in
                                                         HStack(spacing: 6) {
@@ -407,14 +407,12 @@ struct JoinLobbyView: View {
                                                     }
                                                 }
                                             }
-                                            .frame(maxHeight: 92)
                                         }
                                     }
                                 }
-                                Spacer(minLength: 0)
                             }
                         }
-                        .frame(width: isTablet ? 320 : 275)
+                        .frame(width: isTablet ? 320 : 285)
                     }
                     .padding(.horizontal, isTablet ? 24 : 14)
                     .padding(.vertical, 10)
@@ -454,8 +452,16 @@ struct LanBattleView: View {
         store.personSight.status == .blockedCover
     }
 
-    private var isTargetLocked: Bool {
+    private var isAnyPersonLock: Bool {
         isHeadshotLock || isBodyLock
+    }
+
+    private var isTargetLocked: Bool {
+        isAnyPersonLock && store.aimedLanSlotNumber > 0
+    }
+
+    private var isUnregisteredPerson: Bool {
+        isAnyPersonLock && store.aimedLanSlotNumber == 0
     }
 
     var body: some View {
@@ -485,12 +491,11 @@ struct LanBattleView: View {
                     let right = CGFloat(sight.boxRightNorm) * geo.size.width
                     let bottom = CGFloat(sight.boxBottomNorm) * geo.size.height
                     let boxColor: Color = {
-                        switch sight.status {
-                        case .headLocked: return Color(hex: 0xFFD166)
-                        case .bodyLocked: return Color(hex: 0xFF3B30)
-                        case .blockedCover: return Color(hex: 0xF5B700)
-                        case .noTarget: return Color(hex: 0x00E5FF).opacity(0.55)
-                        }
+                        if isBlockedByCover { return Color(hex: 0xF5B700) }
+                        if isUnregisteredPerson { return Color(hex: 0x9AA3B2).opacity(0.85) }
+                        if isHeadshotLock && store.aimedLanSlotNumber > 0 { return Color(hex: 0xFFD166) }
+                        if isBodyLock && store.aimedLanSlotNumber > 0 { return Color(hex: 0xFF3B30) }
+                        return Color(hex: 0x00E5FF).opacity(0.55)
                     }()
                     let corner = min(34, max(14, (right - left) * 0.22))
 
@@ -641,16 +646,25 @@ struct LanBattleView: View {
                             .background(Color.black.opacity(0.88))
                             .clipShape(ChamferedRectShape(cut: 5))
                             .overlay(ChamferedRectShape(cut: 5).stroke(Color(hex: 0xF5B700), lineWidth: 1.2))
-                    } else if isHeadshotLock {
-                        Text("تصويب رأس — ضرر مضاعف!")
+                    } else if isUnregisteredPerson {
+                        Text("شخص غير مسجّل — لن تُحسب إصابة")
+                            .font(LWFont.cairo(11, weight: .black))
+                            .foregroundColor(Color(hex: 0xD5DCE6))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 5)
+                            .background(Color.black.opacity(0.88))
+                            .clipShape(ChamferedRectShape(cut: 5))
+                            .overlay(ChamferedRectShape(cut: 5).stroke(Color(hex: 0x9AA3B2), lineWidth: 1.2))
+                    } else if isHeadshotLock && isTargetLocked {
+                        Text("تصويب رأس #\(store.aimedLanSlotNumber) — ضرر مضاعف!")
                             .font(LWFont.cairo(11, weight: .black))
                             .foregroundColor(.white)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 4)
                             .background(Color(hex: 0xFF3B30))
                             .clipShape(Capsule())
-                    } else if isBodyLock {
-                        Text("خصم مكشوف — أطلق!")
+                    } else if isBodyLock && isTargetLocked {
+                        Text("خصم مسجّل #\(store.aimedLanSlotNumber) — أطلق!")
                             .font(LWFont.cairo(11, weight: .black))
                             .foregroundColor(.white)
                             .padding(.horizontal, 14)
@@ -790,17 +804,18 @@ struct LanBattleView: View {
             return
         }
 
-        // تثبيت ناعم لمنع تذبذب رقم اللاعب بين الإطارات المتتالية
+        // تثبيت ناعم لمنع تذبذب رقم اللاعب بشرط بقاء اللاعب السابق فوق عتبة المطابقة الصارمة
         var finalTarget = matched.targetId
         var finalSlot = matched.slotNumber
         if let prevId = store.aimedLanEnemyId, prevId != matched.targetId,
            let prevEnemy = activeEnemies.first(where: { $0.id == prevId }),
            let live = liveSig,
            let prevStored = OutfitSignature.fromCompactString(prevEnemy.outfitSigCompact) {
-            let prevScore = OutfitSignature.computeOutfitSimilarity(live, prevStored)
-            let newStored = activeEnemies.first(where: { $0.id == matched.targetId }).flatMap { OutfitSignature.fromCompactString($0.outfitSigCompact) }
-            let newScore: Float = newStored.map { OutfitSignature.computeOutfitSimilarity(live, $0) } ?? 0.30
-            if (newScore - prevScore) < 0.08 {
+            let prevBase = OutfitSignature.computeOutfitSimilarity(live, prevStored, includeFace: false)
+            let prevFull = OutfitSignature.computeOutfitSimilarity(live, prevStored, includeFace: true)
+            if prevBase >= OutfitSignature.minOutfitMatchThreshold &&
+               prevFull >= OutfitSignature.minFullMatchThreshold &&
+               (matched.confidence - prevFull) < OutfitSignature.minDisambiguationMargin {
                 finalTarget = prevEnemy.id
                 finalSlot = prevEnemy.slotNumber
             }

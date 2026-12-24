@@ -275,34 +275,79 @@ enum VisionOutfitTracker {
             return (hue, sat, maxC)
         }
 
-        var bins = [Float](repeating: 0, count: OutfitSignature.binCount)
-        var satSum: Float = 0
-        var valSum: Float = 0
-        var torsoSamples = 0
+        var upperBins = [Float](repeating: 0, count: OutfitSignature.binCount)
+        var lowerBins = [Float](repeating: 0, count: OutfitSignature.binCount)
+        var upperSatSum: Float = 0
+        var upperValSum: Float = 0
+        var upperWeightSum: Float = 0
+        var lowerSatSum: Float = 0
+        var lowerValSum: Float = 0
+        var lowerWeightSum: Float = 0
+        var neutralWeightSum: Float = 0
+        var totalWeightSum: Float = 0
+        var valMeanSum: Float = 0
+        var valSqSum: Float = 0
 
-        let gridN = 9
+        let gridN = 12
         let stepX = (torsoRegion.right - torsoRegion.left) / Float(gridN)
         let stepY = (torsoRegion.bottom - torsoRegion.top) / Float(gridN)
+        let midY = (torsoRegion.top + torsoRegion.bottom) * 0.5
+
         for iy in 0..<gridN {
             let ny = torsoRegion.top + (Float(iy) + 0.5) * stepY
+            let normYRel = ((Float(iy) + 0.5) / Float(gridN)) - 0.5
+            let isUpper = ny < midY
             for ix in 0..<gridN {
                 let nx = torsoRegion.left + (Float(ix) + 0.5) * stepX
+                let normXRel = ((Float(ix) + 0.5) / Float(gridN)) - 0.5
+                let dist2 = normXRel * normXRel + normYRel * normYRel
+                let spatialWeight = min(1.0, max(0.30, 1.0 - dist2 * 1.4))
+
                 guard let rgb = sampleRgb(nx: nx, ny: ny) else { continue }
                 let hsv = rgbToHsv(rgb.r, rgb.g, rgb.b)
                 let pos = min(Float(OutfitSignature.binCount), max(0, hsv.h / 30.0))
                 let b0 = Int(pos) % OutfitSignature.binCount
                 let b1 = (b0 + 1) % OutfitSignature.binCount
                 let frac = min(1, max(0, pos - Float(Int(pos))))
-                let weight: Float = 0.08 + hsv.s * hsv.s * 0.92
-                bins[b0] += weight * (1.0 - frac)
-                bins[b1] += weight * frac
-                satSum += hsv.s
-                valSum += hsv.v
-                torsoSamples += 1
+                let chromaticWeight: Float = hsv.v < 0.14 ? 0.04 : (0.06 + hsv.s * hsv.s * 0.94)
+                let binW = spatialWeight * chromaticWeight
+
+                if isUpper {
+                    upperBins[b0] += binW * (1.0 - frac)
+                    upperBins[b1] += binW * frac
+                    upperSatSum += hsv.s * spatialWeight
+                    upperValSum += hsv.v * spatialWeight
+                    upperWeightSum += spatialWeight
+                } else {
+                    lowerBins[b0] += binW * (1.0 - frac)
+                    lowerBins[b1] += binW * frac
+                    lowerSatSum += hsv.s * spatialWeight
+                    lowerValSum += hsv.v * spatialWeight
+                    lowerWeightSum += spatialWeight
+                }
+
+                if hsv.s < 0.22 { neutralWeightSum += spatialWeight }
+                valMeanSum += hsv.v * spatialWeight
+                valSqSum += hsv.v * hsv.v * spatialWeight
+                totalWeightSum += spatialWeight
             }
         }
-        guard torsoSamples > 0 else { return nil }
-        let binTotal = max(1e-4, bins.reduce(0, +))
+
+        guard totalWeightSum > 1e-4, upperWeightSum > 1e-4, lowerWeightSum > 1e-4 else { return nil }
+        let uBinTotal = max(1e-4, upperBins.reduce(0, +))
+        let lBinTotal = max(1e-4, lowerBins.reduce(0, +))
+        let normUpper = upperBins.map { $0 / uBinTotal }
+        let normLower = lowerBins.map { $0 / lBinTotal }
+        let mergedBins = (0..<OutfitSignature.binCount).map { (normUpper[$0] + normLower[$0]) * 0.5 }
+
+        let uSat = min(1, max(0, upperSatSum / upperWeightSum))
+        let uVal = min(1, max(0, upperValSum / upperWeightSum))
+        let lSat = min(1, max(0, lowerSatSum / lowerWeightSum))
+        let lVal = min(1, max(0, lowerValSum / lowerWeightSum))
+        let meanVal = valMeanSum / totalWeightSum
+        let variance = max(0, (valSqSum / totalWeightSum) - meanVal * meanVal)
+        let valContrast = min(1, max(0, sqrt(variance)))
+        let neutralRatio = min(1, max(0, neutralWeightSum / totalWeightSum))
 
         var fHue: Float = -1
         var fSat: Float = -1
@@ -313,40 +358,51 @@ enum VisionOutfitTracker {
             var sinSum: Float = 0
             var fSatSum: Float = 0
             var fValSum: Float = 0
-            var fCount = 0
+            var fWeightSum: Float = 0
             let hGrid = 5
             let hStepX = (headRegion.right - headRegion.left) / Float(hGrid)
             let hStepY = (headRegion.bottom - headRegion.top) / Float(hGrid)
             for iy in 0..<hGrid {
                 let ny = headRegion.top + (Float(iy) + 0.5) * hStepY
+                let relY = ((Float(iy) + 0.5) / Float(hGrid)) - 0.5
                 for ix in 0..<hGrid {
                     let nx = headRegion.left + (Float(ix) + 0.5) * hStepX
+                    let relX = ((Float(ix) + 0.5) / Float(hGrid)) - 0.5
+                    let fw = min(1.0, max(0.25, 1.0 - (relX * relX + relY * relY) * 1.8))
                     guard let rgb = sampleRgb(nx: nx, ny: ny) else { continue }
                     let hsv = rgbToHsv(rgb.r, rgb.g, rgb.b)
                     let rad = hsv.h * Float.pi / 180.0
-                    cosSum += cosf(rad)
-                    sinSum += sinf(rad)
-                    fSatSum += hsv.s
-                    fValSum += hsv.v
-                    fCount += 1
+                    cosSum += cosf(rad) * fw
+                    sinSum += sinf(rad) * fw
+                    fSatSum += hsv.s * fw
+                    fValSum += hsv.v * fw
+                    fWeightSum += fw
                 }
             }
-            if fCount > 0 {
+            if fWeightSum > 1e-4 {
                 var deg = atan2f(sinSum, cosSum) * 180.0 / Float.pi
                 if deg < 0 { deg += 360.0 }
                 fHue = deg
-                fSat = min(1, max(0, fSatSum / Float(fCount)))
-                fVal = min(1, max(0, fValSum / Float(fCount)))
+                fSat = min(1, max(0, fSatSum / fWeightSum))
+                fVal = min(1, max(0, fValSum / fWeightSum))
             }
         }
 
         return OutfitSignature(
-            hueBins: bins.map { $0 / binTotal },
-            avgSat: min(1, max(0, satSum / Float(torsoSamples))),
-            avgVal: min(1, max(0, valSum / Float(torsoSamples))),
+            hueBins: mergedBins,
+            avgSat: min(1, max(0, (uSat + lSat) * 0.5)),
+            avgVal: min(1, max(0, (uVal + lVal) * 0.5)),
             faceHue: fHue,
             faceSat: fSat,
-            faceVal: fVal
+            faceVal: fVal,
+            upperHueBins: normUpper,
+            upperSat: uSat,
+            upperVal: uVal,
+            lowerHueBins: normLower,
+            lowerSat: lSat,
+            lowerVal: lVal,
+            neutralRatio: neutralRatio,
+            valContrast: valContrast
         )
     }
 

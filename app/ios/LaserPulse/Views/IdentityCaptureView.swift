@@ -207,9 +207,7 @@ struct PlayerIdentityCaptureModalView: View {
                             color: liveSignature != nil ? Color(hex: 0x22C574) : Color.gray
                         ) {
                             guard let sig = liveSignature else { return }
-                            let finalSig = includeFace
-                                ? sig
-                                : OutfitSignature(hueBins: sig.hueBins, avgSat: sig.avgSat, avgVal: sig.avgVal)
+                            let finalSig = includeFace ? sig : sig.withoutFace()
                             SoundEngine.shared.playUiConfirm()
                             lan.sendOutfitSig(finalSig.toCompactString(), store: store)
                         }

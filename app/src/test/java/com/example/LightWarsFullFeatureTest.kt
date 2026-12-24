@@ -52,6 +52,7 @@ import java.io.StringReader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -1738,7 +1739,248 @@ class LightWarsFullFeatureTest {
             vm.navigateHome()
         }
     }
+
+    // =========================================================================
+    // 17) الإصدار v4.1.3 — بصمة v2 ثنائية النطاق ورفض الأشخاص غير المسجّلين
+    // =========================================================================
+
+    @Test
+    fun v4_1_3_two_player_match_rejects_unrelated_bystander_completely() {
+        val engine = com.example.tracking.HybridTrackingEngine
+        val friendBlue = com.example.tracking.OutfitSignature(
+            hueBins = listOf(0f, 0f, 0f, 0f, 0f, 0f, 0.10f, 0.80f, 0.10f, 0f, 0f, 0f),
+            avgSat = 0.72f,
+            avgVal = 0.58f
+        ).toCompactString()
+        val onlyEnemy = listOf(
+            PlayerState(id = "friend_1", name = "صاحبي", slotNumber = 2, outfitSigCompact = friendBlue, headingDeg = 180f)
+        )
+
+        val bystanderRed = com.example.tracking.OutfitSignature(
+            hueBins = listOf(0.85f, 0.10f, 0.05f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+            avgSat = 0.75f,
+            avgVal = 0.62f
+        )
+        val bystanderBlack = com.example.tracking.OutfitSignature(
+            hueBins = List(12) { 1f / 12f },
+            avgSat = 0.08f,
+            avgVal = 0.12f
+        )
+        val bystanderWhite = com.example.tracking.OutfitSignature(
+            hueBins = List(12) { 1f / 12f },
+            avgSat = 0.06f,
+            avgVal = 0.90f
+        )
+
+        assertNull("لا يجب قفل عابر سبيل أحمر على الصديق الأزرق", engine.matchSpectrumAndBearing(bystanderRed, 0f, onlyEnemy))
+        assertNull("لا يجب قفل عابر سبيل أسود على الصديق الأزرق", engine.matchSpectrumAndBearing(bystanderBlack, 0f, onlyEnemy))
+        assertNull("لا يجب قفل عابر سبيل أبيض على الصديق الأزرق", engine.matchSpectrumAndBearing(bystanderWhite, 0f, onlyEnemy))
+        assertNull("لا يجب قفل أي شخص بدون بصمة حية", engine.matchSpectrumAndBearing(null, 0f, onlyEnemy))
+
+        // لكن عندما يظهر الصديق الحقيقي الأزرق يتم قفله فوراً
+        val matchFriend = engine.matchSpectrumAndBearing(
+            com.example.tracking.OutfitSignature.fromCompactString(friendBlue),
+            0f,
+            onlyEnemy
+        )
+        assertNotNull(matchFriend)
+        assertEquals("friend_1", matchFriend!!.targetPlayerId)
+        assertEquals(2, matchFriend.slotNumber)
+    }
+
+    @Test
+    fun v4_1_3_v2_multiband_signature_roundtrip_and_4_player_room_rejects_bystander() {
+        val engine = com.example.tracking.HybridTrackingEngine
+        val redBins = listOf(0.85f, 0.10f, 0.05f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        val blueBins = listOf(0f, 0f, 0f, 0f, 0f, 0f, 0.10f, 0.80f, 0.10f, 0f, 0f, 0f)
+        val greenBins = listOf(0f, 0f, 0f, 0.10f, 0.80f, 0.10f, 0f, 0f, 0f, 0f, 0f, 0f)
+        val yellowBins = listOf(0f, 0.10f, 0.80f, 0.10f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        val neutralBins = List(12) { 1f / 12f }
+
+        // لاعب 1: قميص أحمر + أسفل أسود (بدون وجه)
+        val p1 = com.example.tracking.OutfitSignature(
+            hueBins = List(12) { (redBins[it] + neutralBins[it]) * 0.5f },
+            avgSat = 0.42f, avgVal = 0.36f,
+            upperHueBins = redBins, upperSat = 0.76f, upperVal = 0.60f,
+            lowerHueBins = neutralBins, lowerSat = 0.08f, lowerVal = 0.12f,
+            neutralRatio = 0.50f, valContrast = 0.24f
+        )
+        // لاعب 2: قميص أحمر + أسفل أبيض (مع وجه)
+        val p2 = com.example.tracking.OutfitSignature(
+            hueBins = List(12) { (redBins[it] + neutralBins[it]) * 0.5f },
+            avgSat = 0.41f, avgVal = 0.75f,
+            faceHue = 22f, faceSat = 0.34f, faceVal = 0.76f,
+            upperHueBins = redBins, upperSat = 0.76f, upperVal = 0.60f,
+            lowerHueBins = neutralBins, lowerSat = 0.06f, lowerVal = 0.90f,
+            neutralRatio = 0.50f, valContrast = 0.15f
+        )
+        val p3 = com.example.tracking.OutfitSignature(
+            hueBins = blueBins, avgSat = 0.74f, avgVal = 0.56f,
+            upperHueBins = blueBins, upperSat = 0.74f, upperVal = 0.56f,
+            lowerHueBins = blueBins, lowerSat = 0.74f, lowerVal = 0.56f,
+            neutralRatio = 0.0f, valContrast = 0.04f
+        )
+        val p4 = com.example.tracking.OutfitSignature(
+            hueBins = greenBins, avgSat = 0.72f, avgVal = 0.58f,
+            upperHueBins = greenBins, upperSat = 0.72f, upperVal = 0.58f,
+            lowerHueBins = greenBins, lowerSat = 0.72f, lowerVal = 0.58f,
+            neutralRatio = 0.0f, valContrast = 0.05f
+        )
+
+        val p1Str = p1.toCompactString()
+        val p2Str = p2.toCompactString()
+        assertTrue("صيغة v2 يجب أن تبدأ بـ v2|", p1Str.startsWith("v2|"))
+        assertEquals("وضع الملابس فقط v2 يجب أن يكون 9 أجزاء بدون أي بيانات وجه", 9, p1Str.split("|").size)
+        assertEquals("وضع الوجه+الملابس v2 يجب أن يكون 12 جزءاً", 12, p2Str.split("|").size)
+        assertTrue("طول بصمة v2 يجب أن يكون أقل من حد الشبكة 512", p2Str.length < 512)
+        assertFalse(com.example.tracking.OutfitSignature.fromCompactString(p1Str)!!.hasFaceZone)
+        assertTrue(com.example.tracking.OutfitSignature.fromCompactString(p2Str)!!.hasFaceZone)
+
+        val room = listOf(
+            PlayerState(id = "p1", name = "1", slotNumber = 1, outfitSigCompact = p1Str, headingDeg = 180f),
+            PlayerState(id = "p2", name = "2", slotNumber = 2, outfitSigCompact = p2Str, headingDeg = 180f),
+            PlayerState(id = "p3", name = "3", slotNumber = 3, outfitSigCompact = p3.toCompactString(), headingDeg = 180f),
+            PlayerState(id = "p4", name = "4", slotNumber = 4, outfitSigCompact = p4.toCompactString(), headingDeg = 180f)
+        )
+
+        // تمييز لاعب 1 (أحمر+أسود) عن لاعب 2 (أحمر+أبيض) بدقة رغم تطابق لون الصدر!
+        val hit1 = engine.matchSpectrumAndBearing(p1, 0f, room)
+        val hit2 = engine.matchSpectrumAndBearing(p2, 0f, room)
+        assertEquals("p1", hit1?.targetPlayerId)
+        assertEquals("p2", hit2?.targetPlayerId)
+
+        // عابر سبيل يرتدي أحمر+أصفر أو أصفر كامل -> مرفوض تماماً!
+        val bystanderRedYellow = com.example.tracking.OutfitSignature(
+            hueBins = List(12) { (redBins[it] + yellowBins[it]) * 0.5f },
+            avgSat = 0.76f, avgVal = 0.68f,
+            upperHueBins = redBins, upperSat = 0.76f, upperVal = 0.60f,
+            lowerHueBins = yellowBins, lowerSat = 0.76f, lowerVal = 0.76f,
+            neutralRatio = 0.0f, valContrast = 0.08f
+        )
+        assertNull("عابر سبيل أحمر+أصفر لا يجب أن يطابق أحمر+أسود أو أحمر+أبيض", engine.matchSpectrumAndBearing(bystanderRedYellow, 0f, room))
+    }
+
+    @Test
+    fun v4_1_3_ambiguous_identical_outfits_same_heading_rejected() {
+        val engine = com.example.tracking.HybridTrackingEngine
+        val gray = com.example.tracking.OutfitSignature(
+            hueBins = List(12) { 1f / 12f },
+            avgSat = 0.09f,
+            avgVal = 0.50f
+        )
+        val grayStr = gray.toCompactString()
+        val room = listOf(
+            PlayerState(id = "g1", name = "1", slotNumber = 1, outfitSigCompact = grayStr, headingDeg = 90f),
+            PlayerState(id = "g2", name = "2", slotNumber = 2, outfitSigCompact = grayStr, headingDeg = 95f)
+        )
+        assertNull(
+            "عندما يتطابق لاعبان في الملابس والاتجاه معاً يجب رفض التخمين العشوائي",
+            engine.matchSpectrumAndBearing(gray, 0f, room)
+        )
+    }
+
+    @Test
+    fun v4_1_3_viewmodel_unregistered_bystander_drops_lock_and_shows_banner() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = GamePreferences(app)
+        prefs.hasCompletedAuthChoice = true
+        val vm = GameViewModel(app)
+        val enemyGreenSig = com.example.tracking.OutfitSignature(
+            hueBins = listOf(0f, 0f, 0f, 0.1f, 0.8f, 0.1f, 0f, 0f, 0f, 0f, 0f, 0f),
+            avgSat = 0.75f,
+            avgVal = 0.60f
+        ).toCompactString()
+        val bystanderRedSig = com.example.tracking.OutfitSignature(
+            hueBins = listOf(0.85f, 0.10f, 0.05f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+            avgSat = 0.78f,
+            avgVal = 0.62f
+        ).toCompactString()
+
+        try {
+            vm.hostLocalRoom()
+            val localId = vm.uiState.value.playerId
+            vm.onServerStateReceived(
+                players = listOf(
+                    PlayerState(id = localId, name = "أنا", slotNumber = 1, team = Team.ALPHA, outfitSigCompact = bystanderRedSig.replace("0.850", "0.000")),
+                    PlayerState(id = "enemy_green", name = "صاحبي", slotNumber = 2, team = Team.BRAVO, outfitSigCompact = enemyGreenSig)
+                ),
+                config = MatchConfig(mode = GameMode.TEAMS_2V2, maxHp = 500),
+                timeRemainingSec = 180,
+                matchActive = true,
+                roomCode = "8831",
+                hostName = "أنا"
+            )
+            vm.onMatchStartedFromHost(0)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+            // 1) التصويب على الخصم الحقيقي -> قفل #2
+            vm.updatePersonSight(
+                PersonSightResult(
+                    status = ReticleTargetStatus.BODY_LOCKED,
+                    hasBox = true,
+                    visibilityScore = 0.90f,
+                    liveOutfitSigCompact = enemyGreenSig
+                )
+            )
+            assertEquals("enemy_green", vm.uiState.value.aimedLanEnemyId)
+            assertEquals(2, vm.uiState.value.aimedLanSlotNumber)
+
+            // 2) الانتقال إلى شخص غير مسجّل (أحمر) -> يجب فك القفل فوراً حتى مع وجود تثبيت ناعم سابق
+            vm.updatePersonSight(
+                PersonSightResult(
+                    status = ReticleTargetStatus.BODY_LOCKED,
+                    boxLeftNorm = 0.35f,
+                    boxTopNorm = 0.20f,
+                    boxRightNorm = 0.65f,
+                    boxBottomNorm = 0.85f,
+                    hasBox = true,
+                    visibilityScore = 0.92f,
+                    liveOutfitSigCompact = bystanderRedSig
+                )
+            )
+            assertNull("لا يجب الإبقاء على القفل السابق عند التصويب على شخص غير مسجّل", vm.uiState.value.aimedLanEnemyId)
+            assertEquals(0, vm.uiState.value.aimedLanSlotNumber)
+            val hpBefore = vm.uiState.value.lanPlayers.find { it.id == "enemy_green" }!!.hp
+            vm.fireLanWeapon()
+            val hpAfter = vm.uiState.value.lanPlayers.find { it.id == "enemy_green" }!!.hp
+            assertEquals("إطلاق النار على شخص غير مسجّل يجب ألا يُنقص صحة الخصم", hpBefore, hpAfter)
+        } finally {
+            vm.navigateHome()
+        }
+
+        // 3) التحقق من عرض شريط "شخص غير مسجّل — لن تُحسب إصابة" بدون أي شارة #2
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            LightWarsTheme {
+                LanBattleScreen(
+                    state = GameUiState(
+                        screen = GameScreen.LAN_BATTLE,
+                        cameraEnabled = true,
+                        aimedLanSlotNumber = 0,
+                        personSight = PersonSightResult(
+                            status = ReticleTargetStatus.BODY_LOCKED,
+                            boxLeftNorm = 0.35f,
+                            boxTopNorm = 0.20f,
+                            boxRightNorm = 0.65f,
+                            boxBottomNorm = 0.85f,
+                            hasBox = true,
+                            matchedSlotNumber = 0
+                        )
+                    ),
+                    onFire = {},
+                    onReload = {},
+                    onUsePowerUp = {},
+                    onColorTeamDetected = {},
+                    onExit = {}
+                )
+            }
+        }
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("unregistered_person_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("lock_slot_badge").assertDoesNotExist()
+    }
 }
+
 
 
 

@@ -675,16 +675,54 @@ struct PersonSightResult: Equatable {
 
 struct OutfitSignature: Equatable {
     static let binCount = 12
+    static let minOutfitMatchThreshold: Float = 0.70
+    static let minFullMatchThreshold: Float = 0.70
+    static let minDisambiguationMargin: Float = 0.08
+    static let minHeadingTiebreakDiff: Float = 0.35
+    static let minHeadingTiebreakScore: Float = 0.75
+
     var hueBins: [Float]
     var avgSat: Float
     var avgVal: Float
     var faceHue: Float = -1
     var faceSat: Float = -1
     var faceVal: Float = -1
+    var upperHueBins: [Float] = []
+    var upperSat: Float = -1
+    var upperVal: Float = -1
+    var lowerHueBins: [Float] = []
+    var lowerSat: Float = -1
+    var lowerVal: Float = -1
+    var neutralRatio: Float = -1
+    var valContrast: Float = -1
 
     var hasFaceZone: Bool { faceVal >= 0 && faceSat >= 0 && faceHue >= 0 }
+    var hasMultiBand: Bool {
+        upperHueBins.count == Self.binCount &&
+        lowerHueBins.count == Self.binCount &&
+        upperSat >= 0 && upperVal >= 0 &&
+        lowerSat >= 0 && lowerVal >= 0 &&
+        neutralRatio >= 0 && valContrast >= 0
+    }
+
+    func withoutFace() -> OutfitSignature {
+        var copy = self
+        copy.faceHue = -1
+        copy.faceSat = -1
+        copy.faceVal = -1
+        return copy
+    }
 
     func toCompactString() -> String {
+        if hasMultiBand {
+            let uBins = upperHueBins.map { String(format: "%.3f", $0) }.joined(separator: ",")
+            let lBins = lowerHueBins.map { String(format: "%.3f", $0) }.joined(separator: ",")
+            let base = "v2|\(uBins)|\(String(format: "%.3f", upperSat))|\(String(format: "%.3f", upperVal))|\(lBins)|\(String(format: "%.3f", lowerSat))|\(String(format: "%.3f", lowerVal))|\(String(format: "%.3f", neutralRatio))|\(String(format: "%.3f", valContrast))"
+            if hasFaceZone {
+                return "\(base)|\(String(format: "%.1f", faceHue))|\(String(format: "%.3f", faceSat))|\(String(format: "%.3f", faceVal))"
+            }
+            return base
+        }
         let bins = hueBins.map { String(format: "%.3f", $0) }.joined(separator: ",")
         let base = "\(bins)|\(String(format: "%.3f", avgSat))|\(String(format: "%.3f", avgVal))"
         if hasFaceZone {
@@ -697,6 +735,43 @@ struct OutfitSignature: Equatable {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
         let parts = trimmed.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        if parts.first == "v2" {
+            guard parts.count == 9 || parts.count == 12 else { return nil }
+            let uBins = parts[1].split(separator: ",").compactMap { Float($0) }
+            let lBins = parts[4].split(separator: ",").compactMap { Float($0) }
+            guard uBins.count == binCount, lBins.count == binCount,
+                  let uSat = Float(parts[2]), let uVal = Float(parts[3]),
+                  let lSat = Float(parts[5]), let lVal = Float(parts[6]),
+                  let nRatio = Float(parts[7]), let vContrast = Float(parts[8]) else {
+                return nil
+            }
+            let cUSat = min(1, max(0, uSat))
+            let cUVal = min(1, max(0, uVal))
+            let cLSat = min(1, max(0, lSat))
+            let cLVal = min(1, max(0, lVal))
+            let cNRatio = min(1, max(0, nRatio))
+            let cVContrast = min(1, max(0, vContrast))
+            let merged = (0..<binCount).map { (uBins[$0] + lBins[$0]) * 0.5 }
+            let fHue = (parts.count == 12 ? Float(parts[9]) : nil).map { min(360, max(0, $0)) } ?? -1
+            let fSat = (parts.count == 12 ? Float(parts[10]) : nil).map { min(1, max(0, $0)) } ?? -1
+            let fVal = (parts.count == 12 ? Float(parts[11]) : nil).map { min(1, max(0, $0)) } ?? -1
+            return OutfitSignature(
+                hueBins: merged,
+                avgSat: min(1, max(0, (cUSat + cLSat) * 0.5)),
+                avgVal: min(1, max(0, (cUVal + cLVal) * 0.5)),
+                faceHue: fHue,
+                faceSat: fSat,
+                faceVal: fVal,
+                upperHueBins: uBins,
+                upperSat: cUSat,
+                upperVal: cUVal,
+                lowerHueBins: lBins,
+                lowerSat: cLSat,
+                lowerVal: cLVal,
+                neutralRatio: cNRatio,
+                valContrast: cVContrast
+            )
+        }
         guard parts.count == 3 || parts.count == 6 else { return nil }
         let bins = parts[0].split(separator: ",").compactMap { Float($0) }
         guard bins.count == binCount,
@@ -739,42 +814,72 @@ struct OutfitSignature: Equatable {
         )
     }
 
-    static func computeOutfitSimilarity(_ a: OutfitSignature, _ b: OutfitSignature) -> Float {
-        guard a.hueBins.count == b.hueBins.count, !a.hueBins.isEmpty else { return 0 }
+    private static func computeColorBandSimilarity(
+        binsA: [Float], satA: Float, valA: Float,
+        binsB: [Float], satB: Float, valB: Float
+    ) -> Float {
+        guard binsA.count == binsB.count, !binsA.isEmpty else { return 0 }
         var dot: Float = 0
         var magA: Float = 0
         var magB: Float = 0
-        for i in a.hueBins.indices {
-            let va = a.hueBins[i]
-            let vb = b.hueBins[i]
+        for i in binsA.indices {
+            let va = binsA[i]
+            let vb = binsB[i]
             dot += va * vb
             magA += va * va
             magB += vb * vb
         }
         let histSim: Float = (magA > 1e-5 && magB > 1e-5) ? min(1, max(0, dot / (sqrt(magA) * sqrt(magB)))) : 0
-        let satSim = min(1, max(0, 1 - abs(a.avgSat - b.avgSat) * 1.15))
-        let valSim = min(1, max(0, 1 - abs(a.avgVal - b.avgVal) * 1.10))
+        let satSim = min(1, max(0, 1 - abs(satA - satB) * 1.85))
+        let valSim = min(1, max(0, 1 - abs(valA - valB) * 1.65))
 
-        let aNeutral = a.avgSat < 0.22
-        let bNeutral = b.avgSat < 0.22
-        let outfitSim: Float
+        let aNeutral = satA < 0.22
+        let bNeutral = satB < 0.22
         if aNeutral && bNeutral {
-            let strictVal = min(1, max(0, 1 - abs(a.avgVal - b.avgVal) * 1.35))
-            outfitSim = min(1, max(0, strictVal * 0.88 + satSim * 0.12))
+            let strictVal = min(1, max(0, 1 - abs(valA - valB) * 2.15))
+            return min(1, max(0, strictVal * 0.84 + satSim * 0.16))
         } else if aNeutral != bNeutral {
-            outfitSim = min(1, max(0, (histSim * 0.35 + satSim * 0.45 + valSim * 0.20) * 0.65))
+            return min(0.48, max(0, (histSim * 0.20 + satSim * 0.55 + valSim * 0.25) * 0.45))
         } else {
-            outfitSim = min(1, max(0, histSim * 0.72 + satSim * 0.14 + valSim * 0.14))
+            return min(1, max(0, histSim * 0.66 + satSim * 0.18 + valSim * 0.16))
+        }
+    }
+
+    static func computeOutfitSimilarity(_ a: OutfitSignature, _ b: OutfitSignature, includeFace: Bool = true) -> Float {
+        guard a.hueBins.count == b.hueBins.count, !a.hueBins.isEmpty else { return 0 }
+        let overallSim = computeColorBandSimilarity(
+            binsA: a.hueBins, satA: a.avgSat, valA: a.avgVal,
+            binsB: b.hueBins, satB: b.avgSat, valB: b.avgVal
+        )
+
+        let outfitSim: Float
+        if a.hasMultiBand && b.hasMultiBand {
+            let upperSim = computeColorBandSimilarity(
+                binsA: a.upperHueBins, satA: a.upperSat, valA: a.upperVal,
+                binsB: b.upperHueBins, satB: b.upperSat, valB: b.upperVal
+            )
+            let lowerSim = computeColorBandSimilarity(
+                binsA: a.lowerHueBins, satA: a.lowerSat, valA: a.lowerVal,
+                binsB: b.lowerHueBins, satB: b.lowerSat, valB: b.lowerVal
+            )
+            let neutralRatioSim = min(1, max(0, 1 - abs(a.neutralRatio - b.neutralRatio) * 1.60))
+            let contrastSim = min(1, max(0, 1 - abs(a.valContrast - b.valContrast) * 2.20))
+            let blended = upperSim * 0.34 + lowerSim * 0.34 + overallSim * 0.16 +
+                neutralRatioSim * 0.10 + contrastSim * 0.06
+            outfitSim = min(upperSim, lowerSim) < 0.42 ? min(1, max(0, blended * 0.78)) : min(1, max(0, blended))
+        } else {
+            outfitSim = overallSim
         }
 
-        if a.hasFaceZone && b.hasFaceZone {
-            let fValSim = min(1, max(0, 1 - abs(a.faceVal - b.faceVal) * 1.35))
-            let fSatSim = min(1, max(0, 1 - abs(a.faceSat - b.faceSat) * 1.45))
+        if includeFace && a.hasFaceZone && b.hasFaceZone {
+            let fValSim = min(1, max(0, 1 - abs(a.faceVal - b.faceVal) * 1.55))
+            let fSatSim = min(1, max(0, 1 - abs(a.faceSat - b.faceSat) * 1.55))
             let rawHueDiff = abs(a.faceHue - b.faceHue)
             let hueDist = min(rawHueDiff, 360 - rawHueDiff) / 180
-            let fHueSim = min(1, max(0, 1 - hueDist * 1.6))
+            let fHueSim = min(1, max(0, 1 - hueDist * 1.8))
             let faceSim = min(1, max(0, fValSim * 0.45 + fSatSim * 0.25 + fHueSim * 0.30))
-            return min(1, max(0, outfitSim * 0.72 + faceSim * 0.28))
+            let combined = min(1, max(0, outfitSim * 0.72 + faceSim * 0.28))
+            return faceSim < 0.42 ? min(1, max(0, combined * 0.80)) : combined
         }
         return outfitSim
     }
@@ -791,33 +896,40 @@ struct OutfitSignature: Equatable {
         myHeadingDeg: Float,
         candidates: [PlayerState]
     ) -> (targetId: String, slotNumber: Int, confidence: Float)? {
-        guard !candidates.isEmpty else { return nil }
-        if candidates.count == 1, let only = candidates.first {
-            return (only.id, only.slotNumber, 1.0)
-        }
-        let anyStored = candidates.contains { fromCompactString($0.outfitSigCompact) != nil }
-        var best: PlayerState?
-        var bestScore: Float = -1
+        guard !candidates.isEmpty, let live = liveSignature else { return nil }
 
+        var passing: [(player: PlayerState, baseOutfit: Float, fullScore: Float, bearing: Float)] = []
         for p in candidates {
-            let stored = fromCompactString(p.outfitSigCompact)
-            let outfitScore: Float
-            if let live = liveSignature, let st = stored {
-                outfitScore = computeOutfitSimilarity(live, st)
-            } else if liveSignature != nil && anyStored {
-                outfitScore = 0.30
-            } else {
-                outfitScore = 0.50
-            }
-            let bearingScore = computeOppositeHeadingScore(myHeadingDeg: myHeadingDeg, enemyHeadingDeg: p.headingDeg)
-            let totalScore = (liveSignature != nil && anyStored) ? (outfitScore * 0.90 + bearingScore * 0.10) : bearingScore
-            if totalScore > bestScore {
-                bestScore = totalScore
-                best = p
-            }
+            guard let stored = fromCompactString(p.outfitSigCompact) else { continue }
+            let baseOutfit = computeOutfitSimilarity(live, stored, includeFace: false)
+            guard baseOutfit >= minOutfitMatchThreshold else { continue }
+            let fullScore = computeOutfitSimilarity(live, stored, includeFace: true)
+            guard fullScore >= minFullMatchThreshold else { continue }
+            let bearing = computeOppositeHeadingScore(myHeadingDeg: myHeadingDeg, enemyHeadingDeg: p.headingDeg)
+            passing.append((p, baseOutfit, fullScore, bearing))
         }
-        guard let winner = best else { return nil }
-        return (winner.id, winner.slotNumber, min(1, max(0, bestScore)))
+
+        guard !passing.isEmpty else { return nil }
+        if passing.count == 1, let only = passing.first {
+            return (only.player.id, only.player.slotNumber, min(1, max(0, only.fullScore)))
+        }
+
+        let sortedByVisual = passing.sorted { $0.fullScore > $1.fullScore }
+        let top1 = sortedByVisual[0]
+        let top2 = sortedByVisual[1]
+        if (top1.fullScore - top2.fullScore) >= minDisambiguationMargin {
+            return (top1.player.id, top1.player.slotNumber, min(1, max(0, top1.fullScore)))
+        }
+
+        let tied = passing.filter { (top1.fullScore - $0.fullScore) < minDisambiguationMargin }
+        let sortedByBearing = tied.sorted { $0.bearing > $1.bearing }
+        if sortedByBearing.count >= 2,
+           sortedByBearing[0].bearing >= minHeadingTiebreakScore,
+           (sortedByBearing[0].bearing - sortedByBearing[1].bearing) >= minHeadingTiebreakDiff {
+            let b = sortedByBearing[0]
+            return (b.player.id, b.player.slotNumber, min(1, max(0, b.fullScore * 0.85 + b.bearing * 0.15)))
+        }
+        return nil
     }
 }
 

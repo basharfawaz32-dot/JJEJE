@@ -120,7 +120,10 @@ fun LanBattleScreen(
     val isHeadshotLock = sight.status == ReticleTargetStatus.HEAD_LOCKED
     val isBodyLock = sight.status == ReticleTargetStatus.BODY_LOCKED
     val isBlockedByCover = sight.status == ReticleTargetStatus.BLOCKED_COVER
-    val isTargetLocked = isHeadshotLock || isBodyLock
+    val isAnyPersonLocked = isHeadshotLock || isBodyLock
+    val slotNumber = state.aimedLanSlotNumber
+    val isTargetLocked = isAnyPersonLocked && slotNumber > 0
+    val isUnregisteredPerson = isAnyPersonLocked && slotNumber == 0
 
     var isFireHeld by remember { mutableStateOf(false) }
     var isAds by remember { mutableStateOf(false) }
@@ -167,23 +170,24 @@ fun LanBattleScreen(
 
         // أقواس تتبّع خفيفة حول جسم الشخص الحقيقي في الكاميرا فقط (بدون أي اسم وهمي!)
         if (sight.hasBox && state.cameraEnabled) {
-            val slotNumber = state.aimedLanSlotNumber
             val slotColor = Color(HybridTrackingEngine.slotColorHex(slotNumber.coerceAtLeast(1)))
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val fullW = constraints.maxWidth.toFloat()
                 val fullH = constraints.maxHeight.toFloat()
                 val noTargetColor = TacticalTeal.copy(alpha = 0.45f)
+                val unregisteredColor = Color(0xFF9AA3B2).copy(alpha = 0.85f)
                 val blockedCoverColor = TungstenGold
                 Canvas(modifier = Modifier.fillMaxSize().testTag("real_person_bracket")) {
                     val left = sight.boxLeftNorm * size.width
                     val top = sight.boxTopNorm * size.height
                     val right = sight.boxRightNorm * size.width
                     val bottom = sight.boxBottomNorm * size.height
-                    val boxCol = when (sight.status) {
-                        ReticleTargetStatus.HEAD_LOCKED -> Color(0xFFFFD166)
-                        ReticleTargetStatus.BODY_LOCKED -> Color(0xFFFF3B30)
-                        ReticleTargetStatus.BLOCKED_COVER -> blockedCoverColor
-                        ReticleTargetStatus.NO_TARGET -> noTargetColor
+                    val boxCol = when {
+                        isBlockedByCover -> blockedCoverColor
+                        isUnregisteredPerson -> unregisteredColor
+                        isHeadshotLock && slotNumber > 0 -> Color(0xFFFFD166)
+                        isBodyLock && slotNumber > 0 -> Color(0xFFFF3B30)
+                        else -> noTargetColor
                     }
                     val corner = ((right - left) * 0.20f).coerceIn(14.dp.toPx(), 34.dp.toPx())
                     val sw = if (isTargetLocked) 3.2.dp.toPx() else 2.dp.toPx()
@@ -232,7 +236,7 @@ fun LanBattleScreen(
             hitMarkerIsKill = state.hitMarkerIsKill,
             isLockedOn = isTargetLocked,
             isBlockedByCover = isBlockedByCover,
-            isHeadshotLock = isHeadshotLock,
+            isHeadshotLock = isHeadshotLock && isTargetLocked,
             floatingTexts = state.floatingTexts
         )
 
@@ -369,26 +373,42 @@ fun LanBattleScreen(
                         Text("محجوب بحاجز — الطلقات تُصدّ!", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = TungstenGold)
                     }
                 }
-                isHeadshotLock -> Surface(
+                isUnregisteredPerson -> Surface(
+                    color = VoidBg.copy(alpha = 0.90f),
+                    border = BorderStroke(1.2.dp, Color(0xFF9AA3B2)),
+                    shape = SlantedPlateShape(5.dp),
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .testTag("unregistered_person_banner")
+                ) {
+                    Text(
+                        text = "شخص غير مسجّل — لن تُحسب إصابة",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFFD5DCE6),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                    )
+                }
+                isHeadshotLock && isTargetLocked -> Surface(
                     color = Color(0xFFFF3B30),
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                 ) {
                     Text(
-                        text = "تصويب رأس — ضرر مضاعف!",
+                        text = "تصويب رأس #$slotNumber — ضرر مضاعف!",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
                     )
                 }
-                isBodyLock -> Surface(
+                isBodyLock && isTargetLocked -> Surface(
                     color = Color(0xFFFF3B30),
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.align(Alignment.CenterHorizontally)
                 ) {
                     Text(
-                        text = "خصم مكشوف — أطلق!",
+                        text = "خصم مسجّل #$slotNumber — أطلق!",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = Color.White,

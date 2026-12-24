@@ -401,6 +401,7 @@ class LanNetworkManager(
                                 val cleanRank = json.optInt("rank", 1).coerceIn(1, 9999)
                                 val cleanBlaster = sanitizeBlasterId(json.optString("blasterId", "viper"))
                                 val cleanColor = json.optLong("laserColorHex", 0xFFFF2A6D)
+                                val joinSig = json.optString("outfitSigCompact", "").trim().take(512)
                                 scope.launch(Dispatchers.Main) {
                                     listener.onHostReceiveClientJoin(
                                         clientId = id,
@@ -409,6 +410,9 @@ class LanNetworkManager(
                                         blasterId = cleanBlaster,
                                         laserColorHex = cleanColor
                                     )
+                                    if (joinSig.isNotBlank()) {
+                                        listener.onHostReceiveClientOutfitSig(id, joinSig)
+                                    }
                                 }
                             }
                         }
@@ -483,7 +487,7 @@ class LanNetworkManager(
                         }
                         "OUTFIT_SIG" -> {
                             val id = conn.playerId ?: continue
-                            val sig = json.optString("sig", "").take(256)
+                            val sig = json.optString("sig", "").take(512)
                             if (sig.isNotBlank()) {
                                 scope.launch(Dispatchers.Main) {
                                     listener.onHostReceiveClientOutfitSig(id, sig)
@@ -910,7 +914,7 @@ class LanNetworkManager(
                     blasterId = sanitizeBlasterId(o.optString("blasterId", "viper")),
                     laserColorHex = o.optLong("laserColorHex", 0xFF00F0FF),
                     slotNumber = o.optInt("slotNumber", i + 1).coerceIn(1, 12),
-                    outfitSigCompact = o.optString("outfitSigCompact", "").take(256),
+                    outfitSigCompact = o.optString("outfitSigCompact", "").take(512),
                     poseX = o.optDouble("poseX", 0.0).toFloat(),
                     poseY = o.optDouble("poseY", 0.0).toFloat(),
                     poseZ = o.optDouble("poseZ", 0.0).toFloat(),

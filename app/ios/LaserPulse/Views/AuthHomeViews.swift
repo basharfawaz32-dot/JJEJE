@@ -236,19 +236,42 @@ struct HomeView: View {
                             HStack(spacing: 8) {
                                 HStack(spacing: 6) {
                                     BroadcastTagPill(
-                                        text: "تتبع ARKit 360°",
+                                        text: isTablet ? "تتبع ARKit 360°" : "ARKit 360°",
                                         backgroundColor: LWPalette.hudInk,
                                         contentColor: LWPalette.tungstenGoldBright
                                     )
                                     BroadcastTagPill(
-                                        text: "وميض بصري + صوت",
+                                        text: isTablet ? "وميض بصري + صوت" : "وميض + صوت",
                                         backgroundColor: pal.studioSurface,
                                         contentColor: pal.studioInk
                                     )
                                     .overlay(SlantedPlateShape(skew: 6).stroke(pal.isDark ? pal.studioBorder : pal.studioInk, lineWidth: 1))
                                 }
 
-                                Spacer()
+                                Spacer(minLength: 4)
+
+                                Button {
+                                    SoundEngine.shared.playUiClick()
+                                    store.showIdentityScanner = true
+                                } label: {
+                                    let cShape = ChamferedRectShape(cut: 7)
+                                    let hasCap = store.outfitCaptured || !store.myOutfitSigCompact.isEmpty
+                                    HStack(spacing: 5) {
+                                        Image(systemName: hasCap ? "checkmark.circle.fill" : "camera.fill")
+                                            .font(.system(size: 13, weight: .bold))
+                                            .foregroundColor(hasCap ? pal.tacticalGreen : LWPalette.tungstenGoldBright)
+                                        Text(hasCap ? "بصمة ✓" : "تصوير الهوية")
+                                            .font(LWFont.cairo(11, weight: .black))
+                                            .foregroundColor(LWPalette.broadcastWhite)
+                                            .lineLimit(1)
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .frame(minHeight: 48)
+                                    .background(cShape.fill(hasCap ? pal.tacticalGreen.opacity(0.28) : LWPalette.hudInk))
+                                    .overlay(cShape.stroke(hasCap ? pal.tacticalGreen : LWPalette.tungstenGoldBright, lineWidth: 1.2))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(store.outfitCaptured ? "تحديث بصمة الهوية أو الملابس" : "تصوير الهوية أو الملابس")
 
                                 Button {
                                     SoundEngine.shared.playUiClick()

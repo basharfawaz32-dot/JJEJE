@@ -691,19 +691,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
             candidates = enemies
         ) ?: return null
 
-        // تثبيت ناعم لمنع اهتزاز رقم اللاعب بين الإطارات المتتالية عند ثبات التصويب
+        // تثبيت ناعم لمنع اهتزاز رقم اللاعب بين الإطارات المتتالية بشرط بقاء اللاعب السابق فوق عتبة المطابقة الصارمة
         val prevLockedId = state.aimedLanEnemyId
         if (prevLockedId != null && prevLockedId != matched.targetPlayerId) {
             val prevPlayer = enemies.find { it.id == prevLockedId }
             val prevStored = prevPlayer?.let { com.example.tracking.OutfitSignature.fromCompactString(it.outfitSigCompact) }
             if (prevPlayer != null && liveSig != null && prevStored != null) {
-                val prevOutfitScore = HybridTrackingEngine.computeOutfitSimilarity(liveSig, prevStored)
-                val matchedPlayer = enemies.find { it.id == matched.targetPlayerId }
-                val matchedStored = matchedPlayer?.let { com.example.tracking.OutfitSignature.fromCompactString(it.outfitSigCompact) }
-                val newOutfitScore = if (matchedStored != null) {
-                    HybridTrackingEngine.computeOutfitSimilarity(liveSig, matchedStored)
-                } else 0.30f
-                if ((newOutfitScore - prevOutfitScore) < 0.08f) {
+                val prevBaseScore = HybridTrackingEngine.computeOutfitSimilarity(liveSig, prevStored, includeFace = false)
+                val prevFullScore = HybridTrackingEngine.computeOutfitSimilarity(liveSig, prevStored, includeFace = true)
+                if (prevBaseScore >= HybridTrackingEngine.MIN_OUTFIT_MATCH_THRESHOLD &&
+                    prevFullScore >= HybridTrackingEngine.MIN_FULL_MATCH_THRESHOLD &&
+                    (matched.confidence - prevFullScore) < HybridTrackingEngine.MIN_DISAMBIGUATION_MARGIN
+                ) {
                     return prevPlayer.id to prevPlayer.slotNumber
                 }
             }
