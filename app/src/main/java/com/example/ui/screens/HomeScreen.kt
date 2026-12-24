@@ -87,6 +87,7 @@ import com.example.ui.components.hardBroadcastShadow
 import com.example.ui.components.isTabletLayout
 import com.example.ui.components.tacticalCornerTicks
 import com.example.ui.components.tacticalDiagonalHatch
+import com.example.ui.theme.AlexandriaFontFamily
 import com.example.ui.theme.AlphaBlue
 import com.example.ui.theme.BarlowCondensedFontFamily
 import com.example.ui.theme.BroadcastRed
@@ -190,10 +191,13 @@ fun HomeScreen(
                         Column {
                             Text(
                                 text = APP_BRAND_NAME_AR,
+                                fontFamily = AlexandriaFontFamily,
                                 fontSize = if (isTablet) 30.sp else 22.sp,
+                                lineHeight = if (isTablet) 38.sp else 29.sp,
                                 fontWeight = FontWeight.Black,
                                 color = StudioInk,
-                                letterSpacing = (-0.5).sp
+                                letterSpacing = 0.sp,
+                                maxLines = 1
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,

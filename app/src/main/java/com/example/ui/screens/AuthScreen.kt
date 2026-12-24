@@ -61,6 +61,7 @@ import com.example.ui.components.LaserPulseLogo
 import com.example.ui.components.NeonActionButton
 import com.example.ui.components.OfficialGoogleSignInButton
 import com.example.ui.components.isTabletLayout
+import com.example.ui.theme.AlexandriaFontFamily
 import com.example.ui.theme.AlphaBlue
 import com.example.ui.theme.BarlowCondensedFontFamily
 import com.example.ui.theme.BroadcastRed
@@ -145,9 +146,13 @@ fun AuthScreen(
                     Column {
                         Text(
                             text = APP_BRAND_NAME_AR,
+                            fontFamily = AlexandriaFontFamily,
                             fontSize = if (isTablet) 36.sp else 26.sp,
+                            lineHeight = if (isTablet) 44.sp else 33.sp,
                             fontWeight = FontWeight.Black,
-                            color = StudioInk
+                            color = StudioInk,
+                            letterSpacing = 0.sp,
+                            maxLines = 1
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

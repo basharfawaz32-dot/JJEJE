@@ -406,36 +406,6 @@ struct DeveloperCreditBadge: View {
     }
 }
 
-struct GoogleLogoView: View {
-    var size: CGFloat = 20
-
-    var body: some View {
-        Canvas { ctx, sz in
-            let w = sz.width
-            let h = sz.height
-            let stroke = w * 0.19
-            let radius = (min(w, h) - stroke) / 2.0
-            let center = CGPoint(x: w / 2.0, y: h / 2.0)
-
-            func arc(from: Double, to: Double, color: Color) {
-                var p = Path()
-                p.addArc(center: center, radius: radius, startAngle: .degrees(from), endAngle: .degrees(to), clockwise: false)
-                ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: stroke, lineCap: .butt))
-            }
-
-            arc(from: -135, to: -40, color: Color(hex: 0xEA4335))
-            arc(from: 140, to: 225, color: Color(hex: 0xFBBC05))
-            arc(from: 42, to: 142, color: Color(hex: 0x34A853))
-            arc(from: -12, to: 45, color: Color(hex: 0x4285F4))
-
-            let barRect = CGRect(x: center.x - stroke * 0.05, y: center.y - stroke * 0.5, width: radius + stroke * 0.48, height: stroke)
-            ctx.fill(Path(barRect), with: .color(Color(hex: 0x4285F4)))
-        }
-        .frame(width: size, height: size)
-        .accessibilityHidden(true)
-    }
-}
-
 struct TacticalSectionHeader: View {
     let title: String
     var subtitle: String? = nil
@@ -517,6 +487,8 @@ struct LWCard<Content: View>: View {
         }
         .background(
             ZStack {
+                shape.fill(LWPalette.hudInk.opacity(pal.isDark ? 0.42 : 0.16))
+                    .offset(x: 4, y: 4)
                 shape.fill(background ?? pal.studioSurface.opacity(pal.isDark ? 0.96 : 0.97))
                 TacticalDiagonalHatchOverlay(color: pal.isDark ? LWPalette.broadcastWhite : pal.studioInk, alpha: 0.025)
                     .clipShape(shape)
@@ -525,7 +497,6 @@ struct LWCard<Content: View>: View {
         .overlay(
             shape.stroke(borderCol.opacity(0.88), lineWidth: 1.5)
         )
-        .shadow(color: LWPalette.hudInk.opacity(pal.isDark ? 0.42 : 0.16), radius: 0, x: 4, y: 4)
     }
 }
 
@@ -574,14 +545,21 @@ struct LWPrimaryButton: View {
             }
             .padding(.horizontal, compact ? 12 : 16)
             .frame(minHeight: 50)
-            .background(shape.fill(enabled ? bg : pal.studioPanel))
+            .background(
+                ZStack {
+                    if enabled {
+                        shape.fill(LWPalette.hudInk.opacity(pal.isDark ? 0.45 : 0.24))
+                            .offset(x: 3, y: 3)
+                    }
+                    shape.fill(enabled ? bg : pal.studioPanel)
+                }
+            )
             .overlay(
                 shape.stroke(
                     enabled ? (pal.isDark ? LWPalette.broadcastWhite.opacity(0.28) : pal.studioInk) : pal.studioBorder,
                     lineWidth: 1.5
                 )
             )
-            .shadow(color: enabled ? LWPalette.hudInk.opacity(pal.isDark ? 0.45 : 0.24) : .clear, radius: 0, x: 3, y: 3)
         }
         .disabled(!enabled)
         .buttonStyle(.plain)
@@ -634,7 +612,10 @@ struct LWTopHeader: View {
         let backShape = ChamferedRectShape(cut: 8)
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Button(action: onBack) {
+                Button {
+                    SoundEngine.shared.playUiClick()
+                    onBack()
+                } label: {
                     Image(systemName: "arrow.backward")
                         .font(.system(size: 17, weight: .bold))
                         .foregroundColor(LWPalette.broadcastWhite)
@@ -761,6 +742,7 @@ struct TacticalMenuFrame<Content: View>: View {
         let selected = currentScreen == target
         let shape = ChamferedRectShape(cut: 7)
         return Button {
+            SoundEngine.shared.playUiClick()
             if target == .leaderboard {
                 store.syncLocalLeaderboard()
                 store.fetchGlobalLeaderboard()

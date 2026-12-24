@@ -120,6 +120,7 @@ class LanNetworkManager(
     private var clientSocket: Socket? = null
     private var clientReaderJob: Job? = null
     private var clientWriter: BufferedWriter? = null
+    private var discoverySocket: DatagramSocket? = null
     private var multicastLock: WifiManager.MulticastLock? = null
 
     private val clientHandlers = ConcurrentHashMap<String, ClientConnection>()
@@ -174,25 +175,74 @@ class LanNetworkManager(
         }
     }
 
+    private fun isVirtualOrCellularInterface(name: String): Boolean {
+        val lower = name.lowercase()
+        return lower.startsWith("lo") ||
+            lower.startsWith("tun") ||
+            lower.startsWith("tap") ||
+            lower.startsWith("ppp") ||
+            lower.startsWith("rmnet") ||
+            lower.startsWith("ccmni") ||
+            lower.startsWith("pdp") ||
+            lower.startsWith("dummy") ||
+            lower.startsWith("v4-") ||
+            lower.startsWith("epdg")
+    }
+
+    private fun isPrivateIPv4(ip: String): Boolean {
+        val parts = ip.split(".").mapNotNull { it.toIntOrNull() }
+        if (parts.size != 4 || parts.any { it !in 0..255 }) return false
+        return parts[0] == 10 ||
+            (parts[0] == 172 && parts[1] in 16..31) ||
+            (parts[0] == 192 && parts[1] == 168)
+    }
+
+    private fun getActiveLanBroadcastAddresses(): Set<InetAddress> {
+        val targets = linkedSetOf<InetAddress>()
+        try {
+            val interfaces = NetworkInterface.getNetworkInterfaces()
+            while (interfaces.hasMoreElements()) {
+                val iface = interfaces.nextElement()
+                if (!iface.isUp || iface.isLoopback || isVirtualOrCellularInterface(iface.name)) continue
+                for (ifa in iface.interfaceAddresses) {
+                    val addr = ifa.address
+                    if (addr is Inet4Address && !addr.isLoopbackAddress) {
+                        ifa.broadcast?.let { targets.add(it) }
+                        val host = addr.hostAddress ?: continue
+                        val parts = host.split(".")
+                        if (parts.size == 4) {
+                            runCatching { targets.add(InetAddress.getByName("${parts[0]}.${parts[1]}.${parts[2]}.255")) }
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        runCatching { targets.add(InetAddress.getByName("255.255.255.255")) }
+        return targets
+    }
+
     fun getLocalIpAddress(): String {
         try {
             val interfaces = NetworkInterface.getNetworkInterfaces()
             val candidates = mutableListOf<Pair<String, Int>>()
             while (interfaces.hasMoreElements()) {
                 val iface = interfaces.nextElement()
-                if (!iface.isUp || iface.isLoopback) continue
+                if (!iface.isUp || iface.isLoopback || isVirtualOrCellularInterface(iface.name)) continue
                 val addrs = iface.inetAddresses
                 while (addrs.hasMoreElements()) {
                     val addr = addrs.nextElement()
                     if (addr is Inet4Address && !addr.isLoopbackAddress) {
                         val ip = addr.hostAddress ?: continue
+                        if (ip.startsWith("169.254.") || ip == "0.0.0.0") continue
                         val priority = when {
                             iface.name.contains("wlan", true) -> 1
-                            iface.name.contains("ap", true) || iface.name.contains("softap", true) -> 2
+                            iface.name.contains("swlan", true) || iface.name.contains("ap", true) || iface.name.contains("softap", true) -> 2
                             ip.startsWith("192.168.") -> 3
-                            ip.startsWith("10.") -> 4
-                            ip.startsWith("172.") -> 5
-                            else -> 6
+                            ip.startsWith("172.20.10.") -> 4
+                            ip.startsWith("10.") -> 5
+                            ip.startsWith("172.") -> 6
+                            else -> 7
                         }
                         candidates.add(ip to priority)
                     }
@@ -243,13 +293,13 @@ class LanNetworkManager(
                 var socket: DatagramSocket? = null
                 try {
                     socket = DatagramSocket().apply { broadcast = true }
-                    val globalBroadcast = InetAddress.getByName("255.255.255.255")
                     while (isActive && isHostRunning) {
                         val info = currentBeaconInfo
+                        val currentIp = getLocalIpAddress()
                         val payload = JSONObject().apply {
                             put("magic", BEACON_MAGIC)
                             put("hostName", info.hostName)
-                            put("hostIp", getLocalIpAddress())
+                            put("hostIp", currentIp)
                             put("port", TCP_PORT)
                             put("roomCode", info.roomCode)
                             put("mode", info.mode.name)
@@ -258,16 +308,13 @@ class LanNetworkManager(
                             put("isStarted", info.isStarted)
                         }.toString().toByteArray(Charsets.UTF_8)
 
-                        try {
-                            socket.send(DatagramPacket(payload, payload.size, globalBroadcast, UDP_PORT))
-                            val parts = getLocalIpAddress().split(".")
-                            if (parts.size == 4) {
-                                val subnet = InetAddress.getByName("${parts[0]}.${parts[1]}.${parts[2]}.255")
-                                socket.send(DatagramPacket(payload, payload.size, subnet, UDP_PORT))
+                        for (bcast in getActiveLanBroadcastAddresses()) {
+                            try {
+                                socket.send(DatagramPacket(payload, payload.size, bcast, UDP_PORT))
+                            } catch (_: Exception) {
                             }
-                        } catch (_: Exception) {
                         }
-                        delay(1100)
+                        delay(1000)
                     }
                 } catch (_: Exception) {
                 } finally {
@@ -527,6 +574,7 @@ class LanNetworkManager(
                     bind(InetSocketAddress(UDP_PORT))
                     soTimeout = 1000
                 }
+                discoverySocket = socket
                 val buffer = ByteArray(2048)
                 while (isActive) {
                     try {
@@ -535,9 +583,17 @@ class LanNetworkManager(
                         val text = String(packet.data, 0, packet.length, Charsets.UTF_8)
                         val json = JSONObject(text)
                         if (json.optString("magic") == BEACON_MAGIC) {
-                            val ip = json.optString("hostIp").ifBlank { packet.address.hostAddress ?: continue }
+                            val senderIp = packet.address.hostAddress.orEmpty()
+                            val advertisedIp = json.optString("hostIp").trim()
+                            val ip = when {
+                                isPrivateIPv4(senderIp) -> senderIp
+                                isPrivateIPv4(advertisedIp) -> advertisedIp
+                                senderIp.isNotBlank() && senderIp != "0.0.0.0" && senderIp != "127.0.0.1" -> senderIp
+                                advertisedIp.isNotBlank() -> advertisedIp
+                                else -> continue
+                            }
                             val room = DiscoveredRoom(
-                                hostName = json.optString("hostName", "HOST"),
+                                hostName = sanitizePlayerName(json.optString("hostName", "HOST")),
                                 hostIp = ip,
                                 port = json.optInt("port", TCP_PORT),
                                 roomCode = json.optString("roomCode", "----"),
@@ -559,6 +615,7 @@ class LanNetworkManager(
             } catch (_: Exception) {
             } finally {
                 socket?.close()
+                if (discoverySocket === socket) discoverySocket = null
                 releaseMulticastLock()
             }
         }
@@ -576,6 +633,11 @@ class LanNetworkManager(
     fun stopDiscovery() {
         discoveryJob?.cancel()
         discoveryJob = null
+        try {
+            discoverySocket?.close()
+        } catch (_: Exception) {
+        }
+        discoverySocket = null
         releaseMulticastLock()
     }
 
@@ -597,9 +659,21 @@ class LanNetworkManager(
 
         clientReaderJob = scope.launch(Dispatchers.IO) {
             try {
-                val socket = Socket()
-                socket.tcpNoDelay = true
-                socket.connect(InetSocketAddress(cleanIp, port), 4500)
+                var connectedSocket: Socket? = null
+                var lastError: Exception? = null
+                for (attempt in 0..1) {
+                    try {
+                        val s = Socket()
+                        s.tcpNoDelay = true
+                        s.connect(InetSocketAddress(cleanIp, port), 4500)
+                        connectedSocket = s
+                        break
+                    } catch (e: Exception) {
+                        lastError = e
+                        if (attempt == 0) delay(350)
+                    }
+                }
+                val socket = connectedSocket ?: throw (lastError ?: Exception("Connection failed"))
                 clientSocket = socket
                 val writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8))
                 val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))

@@ -22,35 +22,31 @@ private struct RootContainerView: View {
 
     var body: some View {
         ZStack {
-            if !store.hasCompletedAuthChoice {
-                AuthView(store: store)
-            } else {
-                switch store.screen {
-                case .home:
-                    HomeView(store: store, lan: lan)
-                case .hostLobby:
-                    HostLobbyView(store: store, lan: lan)
-                case .joinLobby:
-                    JoinLobbyView(store: store, lan: lan)
-                case .lanBattle:
-                    LanBattleView(store: store, lan: lan)
-                case .matchResult:
-                    MatchResultView(store: store, lan: lan)
-                case .loadout:
-                    LoadoutView(store: store)
-                case .gunsmith:
-                    GunsmithView(store: store)
-                case .seasonPass:
-                    SeasonPassView(store: store)
-                case .lootBoxes:
-                    CratesView(store: store)
-                case .leaderboard:
-                    LeaderboardView(store: store)
-                case .friends:
-                    FriendsView(store: store)
-                case .settings:
-                    SettingsView(store: store)
-                }
+            switch store.screen {
+            case .home:
+                HomeView(store: store, lan: lan)
+            case .hostLobby:
+                HostLobbyView(store: store, lan: lan)
+            case .joinLobby:
+                JoinLobbyView(store: store, lan: lan)
+            case .lanBattle:
+                LanBattleView(store: store, lan: lan)
+            case .matchResult:
+                MatchResultView(store: store, lan: lan)
+            case .loadout:
+                LoadoutView(store: store)
+            case .gunsmith:
+                GunsmithView(store: store)
+            case .seasonPass:
+                SeasonPassView(store: store)
+            case .lootBoxes:
+                CratesView(store: store)
+            case .leaderboard:
+                LeaderboardView(store: store)
+            case .friends:
+                FriendsView(store: store)
+            case .settings:
+                SettingsView(store: store)
             }
 
             // Toast Overlay
@@ -73,6 +69,7 @@ private struct RootContainerView: View {
         .onAppear {
             SoundEngine.shared.soundEnabled = store.soundEnabled
             SoundEngine.shared.hapticsEnabled = store.hapticsEnabled
+            SoundEngine.shared.warmUp()
             lan.attach(store: store)
             bindLanCallbacks()
         }

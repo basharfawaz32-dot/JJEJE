@@ -7,14 +7,17 @@ import SwiftUI
 // Exact Byte-for-Byte Protocol Match to Android LanNetworkManager.kt:
 // - TCP Port: 45455 (newline-delimited UTF-8 JSON)
 // - UDP Discovery Beacon Port: 45456
+// - Bonjour Service: _laserpulse._tcp (triggers iOS Local Network permission cleanly)
 // - Magic: "LIGHT_WARS_EXACT_LAN_V2"
 
 final class LanManager: ObservableObject {
     static let tcpPort: UInt16 = 45455
     static let udpPort: UInt16 = 45456
     private static let beaconMagic = "LIGHT_WARS_EXACT_LAN_V2"
+    private static let bonjourType = "_laserpulse._tcp"
 
     @Published var isHosting = false
+    @Published var isConnecting = false
     @Published var isConnectedToHost = false
     @Published var localIp = "127.0.0.1"
     @Published var roomCode = "LWRS"
@@ -34,16 +37,31 @@ final class LanManager: ObservableObject {
 
     private let queue = DispatchQueue(label: "com.laserpulse.lan", qos: .userInitiated)
     private var tcpListener: NWListener?
+    private var bonjourBrowser: NWBrowser?
     private var hostClients: [ObjectIdentifier: HostClient] = [:]
     private var clientConn: NWConnection?
+    private var clientConnectTimeout: DispatchWorkItem?
     private var clientBuffer = Data()
+    private var clientConnectionGen: Int = 0
 
-    private var udpSendSocket: Int32 = -1
+    private var udpSendSockets: [(fd: Int32, broadcastIp: String)] = []
     private var udpRecvSocket: Int32 = -1
-    private var beaconTimer: Timer?
-    private var matchTimer: Timer?
+    private var beaconTimer: DispatchSourceTimer?
+    private var matchTimer: DispatchSourceTimer?
     private var discoveryRunning = false
+    private var discoveryGen: Int = 0
     private var roomMap: [String: DiscoveredRoom] = [:]
+
+    // Thread-safe snapshot of beacon fields read on background queue
+    private struct BeaconSnapshot {
+        var hostName: String = "HOST"
+        var roomCode: String = "LWRS"
+        var modeRaw: String = GameMode.teams.rawValue
+        var playerCount: Int = 1
+        var maxPlayers: Int = 6
+        var isStarted: Bool = false
+    }
+    private var beaconSnapshot = BeaconSnapshot()
 
     private weak var localStore: GameStore?
 
@@ -57,6 +75,34 @@ final class LanManager: ObservableObject {
         var lastShotTime: TimeInterval = 0
         var lastPowerUpTime: TimeInterval = 0
         init(_ conn: NWConnection) { self.conn = conn }
+    }
+
+    private struct LanInterface {
+        let name: String
+        let index: UInt32
+        let ip: String
+        let broadcastIp: String
+        let priority: Int
+    }
+
+    // MARK: - Safe JSON Helpers (Kotlin Int/Long/Double/Boolean Compatible)
+
+    private static func readInt(_ value: Any?, default def: Int) -> Int {
+        if let n = value as? NSNumber { return n.intValue }
+        if let s = value as? String, let v = Int(s) { return v }
+        return def
+    }
+
+    private static func readInt64(_ value: Any?, default def: Int64) -> Int64 {
+        if let n = value as? NSNumber { return n.int64Value }
+        if let s = value as? String, let v = Int64(s) { return v }
+        return def
+    }
+
+    private static func readBool(_ value: Any?, default def: Bool) -> Bool {
+        if let b = value as? Bool { return b }
+        if let n = value as? NSNumber { return n.boolValue }
+        return def
     }
 
     private static func sanitizeName(_ raw: String?) -> String {
@@ -75,6 +121,103 @@ final class LanManager: ObservableObject {
             return "viper"
         }
         return candidate
+    }
+
+    private static func isPrivateIPv4(_ ip: String) -> Bool {
+        let parts = ip.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4, parts.allSatisfy({ (0...255).contains($0) }) else { return false }
+        if parts[0] == 10 { return true }
+        if parts[0] == 172 && (16...31).contains(parts[1]) { return true }
+        if parts[0] == 192 && parts[1] == 168 { return true }
+        return false
+    }
+
+    private static func isVirtualOrCellularInterface(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower.hasPrefix("lo") ||
+               lower.hasPrefix("pdp_ip") ||
+               lower.hasPrefix("utun") ||
+               lower.hasPrefix("ipsec") ||
+               lower.hasPrefix("ppp") ||
+               lower.hasPrefix("awdl") ||
+               lower.hasPrefix("llw") ||
+               lower.hasPrefix("anpi") ||
+               lower.hasPrefix("gif") ||
+               lower.hasPrefix("stf")
+    }
+
+    private static func activeLanInterfaces() -> [LanInterface] {
+        var result: [LanInterface] = []
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return result }
+        defer { freeifaddrs(ifaddr) }
+
+        var ptr: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = ptr {
+            let iface = current.pointee
+            let flags = Int32(iface.ifa_flags)
+            let isUp = (flags & IFF_UP) != 0 && (flags & IFF_RUNNING) != 0 && (flags & IFF_LOOPBACK) == 0
+            if isUp, let addr = iface.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) {
+                let name = String(cString: iface.ifa_name)
+                if !isVirtualOrCellularInterface(name) {
+                    var hostBuf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                    getnameinfo(addr, socklen_t(addr.pointee.sa_len), &hostBuf, socklen_t(hostBuf.count), nil, 0, NI_NUMERICHOST)
+                    let ip = String(cString: hostBuf)
+
+                    if ip != "127.0.0.1" && ip != "0.0.0.0" && !ip.hasPrefix("169.254.") {
+                        var bcast = ""
+                        if (flags & IFF_BROADCAST) != 0, let dst = iface.ifa_dstaddr, dst.pointee.sa_family == UInt8(AF_INET) {
+                            var bBuf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                            getnameinfo(dst, socklen_t(dst.pointee.sa_len), &bBuf, socklen_t(bBuf.count), nil, 0, NI_NUMERICHOST)
+                            let candidate = String(cString: bBuf)
+                            if !candidate.isEmpty && candidate != "0.0.0.0" {
+                                bcast = candidate
+                            }
+                        }
+                        if bcast.isEmpty {
+                            let parts = ip.split(separator: ".")
+                            if parts.count == 4 {
+                                bcast = "\(parts[0]).\(parts[1]).\(parts[2]).255"
+                            } else {
+                                bcast = "255.255.255.255"
+                            }
+                        }
+
+                        let prio: Int
+                        if name == "en0" { prio = 1 }
+                        else if name.hasPrefix("bridge") || name.hasPrefix("ap") { prio = 2 }
+                        else if name.hasPrefix("en") { prio = 3 }
+                        else if ip.hasPrefix("192.168.") { prio = 4 }
+                        else if ip.hasPrefix("172.20.10.") { prio = 5 }
+                        else if ip.hasPrefix("10.") { prio = 6 }
+                        else { prio = 7 }
+
+                        let idx = if_nametoindex(name)
+                        result.append(LanInterface(name: name, index: idx, ip: ip, broadcastIp: bcast, priority: prio))
+                    }
+                }
+            }
+            ptr = iface.ifa_next
+        }
+        return result.sorted { $0.priority < $1.priority }
+    }
+
+    static func getLocalIPv4() -> String {
+        activeLanInterfaces().first?.ip ?? "127.0.0.1"
+    }
+
+    static func makeLanTcpParameters() -> NWParameters {
+        let tcpOpts = NWProtocolTCP.Options()
+        tcpOpts.noDelay = true
+        tcpOpts.connectionTimeout = 5
+        let params = NWParameters(tls: nil, tcp: tcpOpts)
+        params.allowLocalEndpointReuse = true
+        params.prohibitedInterfaceTypes = [.cellular]
+        params.includePeerToPeer = true
+        if let ipOpts = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options {
+            ipOpts.version = .v4
+        }
+        return params
     }
 
     init() {
@@ -98,35 +241,21 @@ final class LanManager: ObservableObject {
         return String((0..<4).map { _ in alphabet.randomElement()! })
     }
 
-    static func getLocalIPv4() -> String {
-        var best: (ip: String, prio: Int)? = nil
-        var ifaddr: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return "127.0.0.1" }
-        defer { freeifaddrs(ifaddr) }
-        var ptr: UnsafeMutablePointer<ifaddrs>? = first
-        while let current = ptr {
-            let iface = current.pointee
-            if let addr = iface.ifa_addr, addr.pointee.sa_family == UInt8(AF_INET) {
-                let name = String(cString: iface.ifa_name)
-                var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                getnameinfo(addr, socklen_t(addr.pointee.sa_len), &hostname, socklen_t(hostname.count), nil, 0, NI_NUMERICHOST)
-                let ip = String(cString: hostname)
-                if ip != "127.0.0.1" && !ip.hasPrefix("169.254.") {
-                    let prio: Int
-                    if name == "en0" { prio = 1 }
-                    else if name.hasPrefix("ap") || name.hasPrefix("bridge") { prio = 2 }
-                    else if ip.hasPrefix("192.168.") { prio = 3 }
-                    else if ip.hasPrefix("10.") { prio = 4 }
-                    else { prio = 5 }
-                    if best == nil || prio < best!.prio { best = (ip, prio) }
-                }
-            }
-            ptr = iface.ifa_next
+    private func syncBeaconSnapshot() {
+        let snap = BeaconSnapshot(
+            hostName: hostName.isEmpty ? "HOST" : hostName,
+            roomCode: roomCode,
+            modeRaw: config.mode.rawValue,
+            playerCount: max(1, players.count),
+            maxPlayers: config.maxPlayers,
+            isStarted: matchActive
+        )
+        queue.async { [weak self] in
+            self?.beaconSnapshot = snap
         }
-        return best?.ip ?? "127.0.0.1"
     }
 
-    // MARK: - HOST MODE (TCP 45455 Server + UDP 45456 Broadcast Beacon)
+    // MARK: - HOST MODE (TCP 45455 Server + UDP 45456 Multi-Interface Beacon + Bonjour)
 
     func startHosting(store: GameStore) {
         stopAll()
@@ -151,15 +280,13 @@ final class LanManager: ObservableObject {
             trackingModeName: "ARKIT_360"
         )
         players = [hostPlayer]
+        syncBeaconSnapshot()
 
         do {
-            let params = NWParameters.tcp
-            params.allowLocalEndpointReuse = true
-            let opts = NWProtocolTCP.Options()
-            opts.noDelay = true
-            params.defaultProtocolStack.transportProtocol = opts
+            let params = Self.makeLanTcpParameters()
             let port = NWEndpoint.Port(rawValue: Self.tcpPort)!
             let listener = try NWListener(using: params, on: port)
+            listener.service = NWListener.Service(name: "\(roomCode)-\(store.playerName)", type: Self.bonjourType)
             listener.newConnectionHandler = { [weak self] conn in
                 self?.handleIncomingClient(conn)
             }
@@ -168,17 +295,23 @@ final class LanManager: ObservableObject {
                     switch state {
                     case .ready:
                         self?.isHosting = true
+                        self?.refreshLocalIp()
                         self?.statusMessage = "الغرفة جاهزة على \(self?.localIp ?? "")"
+                    case .waiting(let err):
+                        self?.statusMessage = "بانتظار الشبكة المحلية... (\(err.localizedDescription))"
                     case .failed(let err):
-                        self?.statusMessage = "تعذر إنشاء الغرفة: \(err.localizedDescription)"
+                        self?.isHosting = false
+                        self?.statusMessage = "تعذر إنشاء الغرفة — تأكد من إذن الشبكة المحلية: \(err.localizedDescription)"
                     default: break
                     }
                 }
             }
             listener.start(queue: queue)
             tcpListener = listener
+            isHosting = true
             startUdpBeacon()
         } catch {
+            isHosting = false
             statusMessage = "فشل تشغيل خادم الغرفة: \(error.localizedDescription)"
         }
     }
@@ -195,6 +328,7 @@ final class LanManager: ObservableObject {
                 players[i].team = .none
             }
         }
+        syncBeaconSnapshot()
         broadcastState()
     }
 
@@ -224,6 +358,7 @@ final class LanManager: ObservableObject {
             players[i].respawnRemainingSec = 0
             players[i].isFlashed = false
         }
+        syncBeaconSnapshot()
         broadcastRawJSON(["type": "MATCH_START", "countdownSec": 3])
         broadcastState()
         DispatchQueue.main.async { self.onMatchStart?(3) }
@@ -231,8 +366,11 @@ final class LanManager: ObservableObject {
     }
 
     private func startHostMatchTimer() {
-        matchTimer?.invalidate()
-        matchTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+        matchTimer?.cancel()
+        matchTimer = nil
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now() + 1.0, repeating: 1.0)
+        timer.setEventHandler { [weak self] in
             guard let self = self, self.isHosting, self.matchActive else { return }
             for i in self.players.indices where self.players[i].isEliminated {
                 self.players[i].respawnRemainingSec = max(0, self.players[i].respawnRemainingSec - 1)
@@ -247,12 +385,15 @@ final class LanManager: ObservableObject {
                 self.finishHostMatch()
             }
         }
+        timer.resume()
+        matchTimer = timer
     }
 
     private func finishHostMatch() {
-        matchTimer?.invalidate()
+        matchTimer?.cancel()
         matchTimer = nil
         matchActive = false
+        syncBeaconSnapshot()
         let winner: String
         if config.mode.isTeamMode {
             let alpha = players.filter { $0.team == .alpha }.reduce(0) { $0 + $1.eliminations }
@@ -384,9 +525,10 @@ final class LanManager: ObservableObject {
                 }
                 client.buffer.append(data)
                 while let nl = client.buffer.firstIndex(of: 0x0A) {
-                    let lineData = client.buffer.subdata(in: 0..<nl)
+                    var lineData = client.buffer.subdata(in: 0..<nl)
                     client.buffer.removeSubrange(0...nl)
-                    if lineData.count <= Self.maxLineBytes,
+                    if lineData.last == 0x0D { lineData.removeLast() }
+                    if !lineData.isEmpty, lineData.count <= Self.maxLineBytes,
                        let obj = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any] {
                         self.processHostMessage(obj, from: client)
                     }
@@ -411,6 +553,7 @@ final class LanManager: ObservableObject {
         if let pid = client.playerId {
             DispatchQueue.main.async {
                 self.players.removeAll { $0.id == pid }
+                self.syncBeaconSnapshot()
                 self.broadcastState()
             }
         }
@@ -434,7 +577,7 @@ final class LanManager: ObservableObject {
                 let alphaCount = self.players.filter { $0.team == .alpha }.count
                 let bravoCount = self.players.filter { $0.team == .bravo }.count
                 let team: Team = self.config.mode.isTeamMode ? (alphaCount <= bravoCount ? .alpha : .bravo) : .none
-                let cleanRank = min(9999, max(1, (json["rank"] as? Int) ?? 1))
+                let cleanRank = min(9999, max(1, Self.readInt(json["rank"], default: 1)))
                 let p = PlayerState(
                     id: pid,
                     name: Self.sanitizeName(json["name"] as? String),
@@ -444,11 +587,13 @@ final class LanManager: ObservableObject {
                     maxHp: self.config.maxHp,
                     isHost: false,
                     blasterId: Self.sanitizeBlasterId(json["blasterId"] as? String),
-                    laserColorHex: Int64((json["laserColorHex"] as? NSNumber)?.int64Value ?? Int64(bitPattern: 0xFFFF2A6D)),
+                    laserColorHex: Self.readInt64(json["laserColorHex"], default: Int64(bitPattern: 0xFFFF2A6D)),
                     slotNumber: self.players.count + 1
                 )
                 self.players.removeAll { $0.id == pid }
                 self.players.append(p)
+                self.statusMessage = "انضم لاعب: \(p.name)"
+                self.syncBeaconSnapshot()
                 self.broadcastState()
             case "SHOT":
                 guard let shooter = client.playerId, !shooter.isEmpty else { return }
@@ -456,8 +601,8 @@ final class LanManager: ObservableObject {
                 guard now - client.lastShotTime >= 0.05 else { return }
                 client.lastShotTime = now
                 let target = (json["targetId"] as? String).map { String($0.prefix(64)) }
-                let dmg = (json["damage"] as? Int) ?? 20
-                let color = Int64((json["colorHex"] as? NSNumber)?.int64Value ?? Int64(bitPattern: 0xFF00F0FF))
+                let dmg = Self.readInt(json["damage"], default: 20)
+                let color = Self.readInt64(json["colorHex"], default: Int64(bitPattern: 0xFF00F0FF))
                 self.handleShotOnHost(shooterId: shooter, targetId: target, damage: dmg, colorHex: color)
             case "POWERUP":
                 guard let sender = client.playerId, !sender.isEmpty else { return }
@@ -476,7 +621,7 @@ final class LanManager: ObservableObject {
                 guard let pid = client.playerId,
                       let idx = self.players.firstIndex(where: { $0.id == pid }) else { return }
                 self.players[idx].blasterId = Self.sanitizeBlasterId(json["blasterId"] as? String)
-                self.players[idx].laserColorHex = Int64((json["laserColorHex"] as? NSNumber)?.int64Value ?? Int64(bitPattern: 0xFF00F0FF))
+                self.players[idx].laserColorHex = Self.readInt64(json["laserColorHex"], default: Int64(bitPattern: 0xFF00F0FF))
                 self.broadcastState()
             default:
                 break
@@ -517,8 +662,12 @@ final class LanManager: ObservableObject {
     }
 
     private func broadcastRawJSON(_ obj: [String: Any]) {
-        guard !hostClients.isEmpty else { return }
-        for c in hostClients.values { sendJSON(obj, on: c.conn) }
+        queue.async { [weak self] in
+            guard let self = self, !self.hostClients.isEmpty else { return }
+            for c in self.hostClients.values {
+                self.sendJSON(obj, on: c.conn)
+            }
+        }
     }
 
     private func sendJSON(_ obj: [String: Any], on conn: NWConnection) {
@@ -527,45 +676,80 @@ final class LanManager: ObservableObject {
         conn.send(content: data, completion: .contentProcessed { _ in })
     }
 
-    // MARK: - UDP Beacon Broadcaster (Matches Android 1100ms Interval)
+    // MARK: - UDP Beacon Broadcaster (Multi-Interface IP_BOUND_IF + Real Subnet Broadcast)
 
     private func startUdpBeacon() {
         stopUdpBeacon()
-        let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-        guard fd >= 0 else { return }
-        var yes: Int32 = 1
-        setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &yes, socklen_t(MemoryLayout<Int32>.size))
-        udpSendSocket = fd
-
-        beaconTimer = Timer.scheduledTimer(withTimeInterval: 1.1, repeats: true) { [weak self] _ in
-            self?.sendBeaconPacket()
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            let timer = DispatchSource.makeTimerSource(queue: self.queue)
+            timer.schedule(deadline: .now(), repeating: 1.0)
+            timer.setEventHandler { [weak self] in
+                self?.sendBeaconPacketOnQueue()
+            }
+            timer.resume()
+            self.beaconTimer = timer
         }
-        sendBeaconPacket()
     }
 
-    private func sendBeaconPacket() {
-        guard udpSendSocket >= 0 else { return }
-        let ip = Self.getLocalIPv4()
+    private func rebuildBeaconSocketsIfNeeded() -> [LanInterface] {
+        for item in udpSendSockets { close(item.fd) }
+        udpSendSockets.removeAll()
+
+        let ifaces = Self.activeLanInterfaces()
+        var yes: Int32 = 1
+
+        // 1) Interface-bound sockets guarantee broadcasts leave Wi-Fi/Hotspot even when cellular is active
+        for iface in ifaces {
+            let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+            guard fd >= 0 else { continue }
+            setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &yes, socklen_t(MemoryLayout<Int32>.size))
+            if iface.index > 0 {
+                var ifIdx = iface.index
+                setsockopt(fd, IPPROTO_IP, IP_BOUND_IF, &ifIdx, socklen_t(MemoryLayout<UInt32>.size))
+            }
+            udpSendSockets.append((fd: fd, broadcastIp: iface.broadcastIp))
+        }
+
+        // 2) Fallback global socket
+        let globalFd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        if globalFd >= 0 {
+            setsockopt(globalFd, SOL_SOCKET, SO_BROADCAST, &yes, socklen_t(MemoryLayout<Int32>.size))
+            udpSendSockets.append((fd: globalFd, broadcastIp: "255.255.255.255"))
+        }
+        return ifaces
+    }
+
+    private func sendBeaconPacketOnQueue() {
+        let ifaces = rebuildBeaconSocketsIfNeeded()
+        guard !udpSendSockets.isEmpty else { return }
+        let ip = ifaces.first?.ip ?? "127.0.0.1"
+        if localIp != ip {
+            DispatchQueue.main.async { self.localIp = ip }
+        }
+        let snap = beaconSnapshot
         let obj: [String: Any] = [
             "magic": Self.beaconMagic,
-            "hostName": hostName,
+            "hostName": snap.hostName,
             "hostIp": ip,
             "port": Int(Self.tcpPort),
-            "roomCode": roomCode,
-            "mode": config.mode.rawValue,
-            "playerCount": players.count,
-            "maxPlayers": config.maxPlayers,
-            "isStarted": matchActive
+            "roomCode": snap.roomCode,
+            "mode": snap.modeRaw,
+            "playerCount": snap.playerCount,
+            "maxPlayers": snap.maxPlayers,
+            "isStarted": snap.isStarted
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: obj) else { return }
-        sendUdpData(data, to: "255.255.255.255")
-        let parts = ip.split(separator: ".")
-        if parts.count == 4 {
-            sendUdpData(data, to: "\(parts[0]).\(parts[1]).\(parts[2]).255")
+
+        for sock in udpSendSockets {
+            sendUdpData(fd: sock.fd, data: data, to: sock.broadcastIp)
+            if sock.broadcastIp != "255.255.255.255" {
+                sendUdpData(fd: sock.fd, data: data, to: "255.255.255.255")
+            }
         }
     }
 
-    private func sendUdpData(_ data: Data, to ip: String) {
+    private func sendUdpData(fd: Int32, data: Data, to ip: String) {
         var addr = sockaddr_in()
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         addr.sin_family = sa_family_t(AF_INET)
@@ -575,30 +759,51 @@ final class LanManager: ObservableObject {
             guard let ptr = raw.baseAddress else { return }
             withUnsafePointer(to: &addr) { aPtr in
                 aPtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sPtr in
-                    _ = sendto(udpSendSocket, ptr, data.count, 0, sPtr, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    _ = sendto(fd, ptr, data.count, 0, sPtr, socklen_t(MemoryLayout<sockaddr_in>.size))
                 }
             }
         }
     }
 
     private func stopUdpBeacon() {
-        beaconTimer?.invalidate()
-        beaconTimer = nil
-        if udpSendSocket >= 0 {
-            close(udpSendSocket)
-            udpSendSocket = -1
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            self.beaconTimer?.cancel()
+            self.beaconTimer = nil
+            for item in self.udpSendSockets {
+                close(item.fd)
+            }
+            self.udpSendSockets.removeAll()
         }
     }
 
-    // MARK: - UDP Discovery Listener (Finds BOTH Android & iPhone Hosts)
+    // MARK: - UDP Discovery + Bonjour Browser (Finds BOTH Android & iPhone Hosts)
 
     func startDiscovery() {
         stopDiscovery()
         roomMap.removeAll()
         discoveredRooms = []
+        statusMessage = nil
         discoveryRunning = true
+        discoveryGen += 1
+        let myGen = discoveryGen
 
-        queue.async { [weak self] in
+        // Start Bonjour browser too so iOS Local Network permission prompt fires cleanly
+        let params = NWParameters.tcp
+        params.includePeerToPeer = true
+        let browser = NWBrowser(for: .bonjour(type: Self.bonjourType, domain: nil), using: params)
+        browser.stateUpdateHandler = { [weak self] state in
+            if case .failed(let err) = state {
+                DispatchQueue.main.async {
+                    self?.statusMessage = "تأكد من تفعيل إذن الشبكة المحلية في الإعدادات (\(err.localizedDescription))"
+                }
+            }
+        }
+        browser.start(queue: queue)
+        bonjourBrowser = browser
+
+        // Dedicated UDP receive thread avoids blocking the shared TCP/timer dispatch queue
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self = self else { return }
             let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
             guard fd >= 0 else { return }
@@ -623,10 +828,20 @@ final class LanManager: ObservableObject {
                 close(fd)
                 return
             }
-            self.udpRecvSocket = fd
+            var accepted = false
+            self.queue.sync {
+                if self.discoveryGen == myGen {
+                    self.udpRecvSocket = fd
+                    accepted = true
+                }
+            }
+            guard accepted else {
+                close(fd)
+                return
+            }
 
             var buf = [UInt8](repeating: 0, count: 2048)
-            while self.discoveryRunning {
+            while self.discoveryRunning && self.discoveryGen == myGen {
                 var sender = sockaddr_in()
                 var senderLen = socklen_t(MemoryLayout<sockaddr_in>.size)
                 let count = withUnsafeMutablePointer(to: &sender) { sPtr in
@@ -640,42 +855,58 @@ final class LanManager: ObservableObject {
                        (json["magic"] as? String) == Self.beaconMagic {
                         var ipBuf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
                         inet_ntop(AF_INET, &sender.sin_addr, &ipBuf, socklen_t(INET_ADDRSTRLEN))
-                        let fallbackIp = String(cString: ipBuf)
-                        let ip = (json["hostIp"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? fallbackIp
-                        let modeRaw = (json["mode"] as? String) ?? GameMode.teams.rawValue
-                        let room = DiscoveredRoom(
-                            hostName: (json["hostName"] as? String) ?? "HOST",
-                            hostIp: ip,
-                            port: (json["port"] as? Int) ?? Int(Self.tcpPort),
-                            roomCode: (json["roomCode"] as? String) ?? "----",
-                            mode: GameMode(rawValue: modeRaw) ?? .teams,
-                            playerCount: (json["playerCount"] as? Int) ?? 1,
-                            maxPlayers: (json["maxPlayers"] as? Int) ?? 6,
-                            isStarted: (json["isStarted"] as? Bool) ?? false,
-                            lastSeenMs: Int64(Date().timeIntervalSince1970 * 1000)
-                        )
-                        self.roomMap[ip] = room
+                        let senderIp = String(cString: ipBuf)
+                        let advertisedIp = (json["hostIp"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        let ip = Self.isPrivateIPv4(senderIp) ? senderIp : (Self.isPrivateIPv4(advertisedIp) ? advertisedIp : senderIp)
+                        if !ip.isEmpty && ip != "0.0.0.0" && ip != "127.0.0.1" {
+                            let modeRaw = (json["mode"] as? String) ?? GameMode.teams.rawValue
+                            let room = DiscoveredRoom(
+                                hostName: Self.sanitizeName(json["hostName"] as? String),
+                                hostIp: ip,
+                                port: Self.readInt(json["port"], default: Int(Self.tcpPort)),
+                                roomCode: (json["roomCode"] as? String) ?? "----",
+                                mode: GameMode(rawValue: modeRaw) ?? .teams,
+                                playerCount: Self.readInt(json["playerCount"], default: 1),
+                                maxPlayers: Self.readInt(json["maxPlayers"], default: 6),
+                                isStarted: Self.readBool(json["isStarted"], default: false),
+                                lastSeenMs: Int64(Date().timeIntervalSince1970 * 1000)
+                            )
+                            self.queue.async {
+                                self.roomMap[ip] = room
+                            }
+                        }
                     }
                 }
                 let now = Int64(Date().timeIntervalSince1970 * 1000)
-                self.roomMap = self.roomMap.filter { now - $0.value.lastSeenMs <= 5000 }
-                let sorted = self.roomMap.values.sorted { $0.lastSeenMs > $1.lastSeenMs }
-                DispatchQueue.main.async { self.discoveredRooms = sorted }
+                self.queue.async {
+                    guard self.discoveryGen == myGen else { return }
+                    self.roomMap = self.roomMap.filter { now - $0.value.lastSeenMs <= 5500 }
+                    let sorted = self.roomMap.values.sorted { $0.lastSeenMs > $1.lastSeenMs }
+                    DispatchQueue.main.async { self.discoveredRooms = sorted }
+                }
             }
             close(fd)
-            self.udpRecvSocket = -1
+            self.queue.async {
+                if self.udpRecvSocket == fd { self.udpRecvSocket = -1 }
+            }
         }
     }
 
     func stopDiscovery() {
         discoveryRunning = false
-        if udpRecvSocket >= 0 {
-            close(udpRecvSocket)
-            udpRecvSocket = -1
+        discoveryGen += 1
+        bonjourBrowser?.cancel()
+        bonjourBrowser = nil
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            if self.udpRecvSocket >= 0 {
+                close(self.udpRecvSocket)
+                self.udpRecvSocket = -1
+            }
         }
     }
 
-    // MARK: - Client Mode (Join Android or iPhone Host by IP)
+    // MARK: - Client Mode (Join Android or iPhone Host by IP with Timeout & Clear Errors)
 
     func joinRoom(ip: String, port: UInt16 = tcpPort, store: GameStore) {
         stopClient()
@@ -685,38 +916,75 @@ final class LanManager: ObservableObject {
             statusMessage = "أدخل عنوان IP الخاص بالمضيف أولاً"
             return
         }
+
+        // Snapshot player values on main thread before entering network callbacks
+        let playerIdSnap = store.playerId
+        let playerNameSnap = store.playerName
+        let rankSnap = store.level
+        let blasterIdSnap = store.selectedBlasterId
+        let laserHexSnap = store.selectedBlaster.bulletArgB
+
+        isConnecting = true
+        isConnectedToHost = false
         statusMessage = "جاري الاتصال بـ \(cleanIp)..."
-        let opts = NWProtocolTCP.Options()
-        opts.noDelay = true
-        let params = NWParameters.tcp
-        params.defaultProtocolStack.transportProtocol = opts
-        let endpoint = NWEndpoint.hostPort(host: NWEndpoint.Host(cleanIp), port: NWEndpoint.Port(rawValue: port) ?? NWEndpoint.Port(rawValue: Self.tcpPort)!)
+        clientConnectionGen += 1
+        let myGen = clientConnectionGen
+
+        let params = Self.makeLanTcpParameters()
+        let endpoint = NWEndpoint.hostPort(
+            host: NWEndpoint.Host(cleanIp),
+            port: NWEndpoint.Port(rawValue: port) ?? NWEndpoint.Port(rawValue: Self.tcpPort)!
+        )
         let conn = NWConnection(to: endpoint, using: params)
         clientConn = conn
         clientBuffer.removeAll()
 
+        // Hard 5.5s timeout so unreachable IPs never hang indefinitely
+        let timeoutWork = DispatchWorkItem { [weak self] in
+            guard let self = self, self.clientConnectionGen == myGen, !self.isConnectedToHost else { return }
+            self.stopClient()
+            self.statusMessage = "انتهت مهلة الاتصال بـ \(cleanIp) — تأكد من نفس شبكة Wi-Fi أو نقطة الاتصال وإذن الشبكة المحلية."
+        }
+        clientConnectTimeout = timeoutWork
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.5, execute: timeoutWork)
+
         conn.stateUpdateHandler = { [weak self] state in
-            guard let self = self else { return }
+            guard let self = self, self.clientConnectionGen == myGen else { return }
             switch state {
             case .ready:
-                self.sendClientJSON([
-                    "type": "JOIN",
-                    "playerId": store.playerId,
-                    "name": store.playerName,
-                    "rank": store.level,
-                    "blasterId": store.selectedBlasterId,
-                    "laserColorHex": store.selectedBlaster.bulletArgB
-                ])
                 DispatchQueue.main.async {
+                    self.clientConnectTimeout?.cancel()
+                    self.clientConnectTimeout = nil
+                    self.isConnecting = false
                     self.isConnectedToHost = true
                     self.statusMessage = "متصل بالمضيف \(cleanIp)"
                 }
-                self.clientReceiveLoop()
-            case .failed:
+                self.sendJSON([
+                    "type": "JOIN",
+                    "playerId": playerIdSnap,
+                    "name": playerNameSnap,
+                    "rank": rankSnap,
+                    "blasterId": blasterIdSnap,
+                    "laserColorHex": laserHexSnap
+                ], on: conn)
+                self.clientReceiveLoop(conn: conn, gen: myGen)
+            case .waiting(let err):
                 DispatchQueue.main.async {
+                    self.statusMessage = "جاري محاولة الوصول لـ \(cleanIp)... (\(err.localizedDescription))"
+                }
+            case .failed(let err):
+                DispatchQueue.main.async {
+                    self.clientConnectTimeout?.cancel()
+                    self.clientConnectTimeout = nil
+                    let wasConnected = self.isConnectedToHost
+                    self.stopClient()
+                    self.statusMessage = "تعذر الاتصال بـ \(cleanIp) — تأكد من اتصال الجهازين بنفس الشبكة (\(err.localizedDescription))"
+                    if wasConnected { self.onDisconnected?() }
+                }
+            case .cancelled:
+                DispatchQueue.main.async {
+                    self.isConnecting = false
                     self.isConnectedToHost = false
-                    self.statusMessage = "تعذر الاتصال بـ \(cleanIp) — تأكد من نفس شبكة Wi-Fi"
-                    self.onDisconnected?()
                 }
             default: break
             }
@@ -724,9 +992,9 @@ final class LanManager: ObservableObject {
         conn.start(queue: queue)
     }
 
-    private func clientReceiveLoop() {
-        clientConn?.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, isComplete, err in
-            guard let self = self else { return }
+    private func clientReceiveLoop(conn: NWConnection, gen: Int) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 16384) { [weak self] data, _, isComplete, err in
+            guard let self = self, self.clientConnectionGen == gen else { return }
             if let data = data, !data.isEmpty {
                 if self.clientBuffer.count + data.count > Self.maxBufferBytes {
                     self.clientBuffer.removeAll()
@@ -736,9 +1004,10 @@ final class LanManager: ObservableObject {
                 }
                 self.clientBuffer.append(data)
                 while let nl = self.clientBuffer.firstIndex(of: 0x0A) {
-                    let lineData = self.clientBuffer.subdata(in: 0..<nl)
+                    var lineData = self.clientBuffer.subdata(in: 0..<nl)
                     self.clientBuffer.removeSubrange(0...nl)
-                    if lineData.count <= Self.maxLineBytes * 8,
+                    if lineData.last == 0x0D { lineData.removeLast() }
+                    if !lineData.isEmpty, lineData.count <= Self.maxLineBytes * 8,
                        let json = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any] {
                         self.handleServerMessage(json)
                     }
@@ -746,11 +1015,13 @@ final class LanManager: ObservableObject {
             }
             if isComplete || err != nil {
                 DispatchQueue.main.async {
+                    let wasConnected = self.isConnectedToHost
+                    self.isConnecting = false
                     self.isConnectedToHost = false
-                    self.onDisconnected?()
+                    if wasConnected { self.onDisconnected?() }
                 }
             } else {
-                self.clientReceiveLoop()
+                self.clientReceiveLoop(conn: conn, gen: gen)
             }
         }
     }
@@ -762,15 +1033,15 @@ final class LanManager: ObservableObject {
             case "STATE":
                 self.roomCode = String(((json["roomCode"] as? String) ?? "----").prefix(8))
                 self.hostName = Self.sanitizeName(json["hostName"] as? String)
-                self.timeRemainingSec = min(3600, max(0, (json["timeRemainingSec"] as? Int) ?? 180))
-                self.matchActive = (json["matchActive"] as? Bool) ?? false
+                self.timeRemainingSec = min(3600, max(0, Self.readInt(json["timeRemainingSec"], default: 180)))
+                self.matchActive = Self.readBool(json["matchActive"], default: false)
                 if let cfg = json["config"] as? [String: Any] {
                     self.config = MatchConfig(
                         mode: GameMode(rawValue: (cfg["mode"] as? String) ?? "TEAMS") ?? .teams,
-                        durationSec: min(1200, max(30, (cfg["durationSec"] as? Int) ?? 180)),
-                        maxHp: min(2000, max(50, (cfg["maxHp"] as? Int) ?? 500)),
-                        friendlyFire: (cfg["friendlyFire"] as? Bool) ?? false,
-                        respawnSec: min(30, max(1, (cfg["respawnSec"] as? Int) ?? 4))
+                        durationSec: min(1200, max(30, Self.readInt(cfg["durationSec"], default: 180))),
+                        maxHp: min(2000, max(50, Self.readInt(cfg["maxHp"], default: 500))),
+                        friendlyFire: Self.readBool(cfg["friendlyFire"], default: false),
+                        respawnSec: min(30, max(1, Self.readInt(cfg["respawnSec"], default: 4)))
                     )
                 }
                 if let arr = json["players"] as? [[String: Any]] {
@@ -778,25 +1049,25 @@ final class LanManager: ObservableObject {
                         PlayerState(
                             id: String(((o["id"] as? String) ?? "").prefix(64)),
                             name: Self.sanitizeName(o["name"] as? String),
-                            rank: min(9999, max(1, (o["rank"] as? Int) ?? 1)),
+                            rank: min(9999, max(1, Self.readInt(o["rank"], default: 1))),
                             team: Team(rawValue: (o["team"] as? String) ?? "NONE") ?? .none,
-                            hp: min(2000, max(0, (o["hp"] as? Int) ?? 500)),
-                            maxHp: min(2000, max(50, (o["maxHp"] as? Int) ?? 500)),
-                            score: max(0, (o["score"] as? Int) ?? 0),
-                            eliminations: max(0, (o["eliminations"] as? Int) ?? 0),
-                            deaths: max(0, (o["deaths"] as? Int) ?? 0),
-                            isHost: (o["isHost"] as? Bool) ?? false,
-                            isEliminated: (o["isEliminated"] as? Bool) ?? false,
-                            respawnRemainingSec: min(60, max(0, (o["respawnRemainingSec"] as? Int) ?? 0)),
-                            isFlashed: (o["isFlashed"] as? Bool) ?? false,
+                            hp: min(2000, max(0, Self.readInt(o["hp"], default: 500))),
+                            maxHp: min(2000, max(50, Self.readInt(o["maxHp"], default: 500))),
+                            score: max(0, Self.readInt(o["score"], default: 0)),
+                            eliminations: max(0, Self.readInt(o["eliminations"], default: 0)),
+                            deaths: max(0, Self.readInt(o["deaths"], default: 0)),
+                            isHost: Self.readBool(o["isHost"], default: false),
+                            isEliminated: Self.readBool(o["isEliminated"], default: false),
+                            respawnRemainingSec: min(60, max(0, Self.readInt(o["respawnRemainingSec"], default: 0))),
+                            isFlashed: Self.readBool(o["isFlashed"], default: false),
                             blasterId: Self.sanitizeBlasterId(o["blasterId"] as? String),
-                            laserColorHex: Int64((o["laserColorHex"] as? NSNumber)?.int64Value ?? Int64(bitPattern: 0xFFFFD166)),
-                            slotNumber: min(12, max(1, (o["slotNumber"] as? Int) ?? 1))
+                            laserColorHex: Self.readInt64(o["laserColorHex"], default: Int64(bitPattern: 0xFFFFD166)),
+                            slotNumber: min(12, max(1, Self.readInt(o["slotNumber"], default: 1)))
                         )
                     }
                 }
             case "MATCH_START":
-                self.onMatchStart?((json["countdownSec"] as? Int) ?? 3)
+                self.onMatchStart?(Self.readInt(json["countdownSec"], default: 3))
             case "MATCH_END":
                 self.onMatchEnd?((json["winnerLabelAr"] as? String) ?? "انتهت الجولة")
             case "EVENT":
@@ -811,23 +1082,33 @@ final class LanManager: ObservableObject {
 
     private func sendClientJSON(_ obj: [String: Any]) {
         guard let conn = clientConn else { return }
-        sendJSON(obj, on: conn)
+        queue.async { [weak self] in
+            self?.sendJSON(obj, on: conn)
+        }
     }
 
     func stopClient() {
+        clientConnectTimeout?.cancel()
+        clientConnectTimeout = nil
+        clientConnectionGen += 1
         clientConn?.cancel()
         clientConn = nil
+        clientBuffer.removeAll()
+        isConnecting = false
         isConnectedToHost = false
     }
 
     func stopHost() {
-        matchTimer?.invalidate()
+        matchTimer?.cancel()
         matchTimer = nil
         stopUdpBeacon()
         tcpListener?.cancel()
         tcpListener = nil
-        for c in hostClients.values { c.conn.cancel() }
-        hostClients.removeAll()
+        queue.async { [weak self] in
+            guard let self = self else { return }
+            for c in self.hostClients.values { c.conn.cancel() }
+            self.hostClients.removeAll()
+        }
         isHosting = false
     }
 

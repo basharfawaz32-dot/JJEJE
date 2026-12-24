@@ -62,6 +62,7 @@ import com.example.ui.components.TacticalMenuFrame
 import com.example.ui.components.TacticalSectionHeader
 import com.example.ui.components.TacticalStatBadge
 import com.example.ui.theme.CyberAmber
+import com.example.ui.theme.AlexandriaFontFamily
 import com.example.ui.theme.CyberGreen
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonMagenta
@@ -246,9 +247,13 @@ fun SettingsScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
                                         text = APP_BRAND_NAME_AR,
-                                        fontSize = 15.sp,
+                                        fontFamily = AlexandriaFontFamily,
+                                        fontSize = 16.sp,
+                                        lineHeight = 23.sp,
                                         fontWeight = FontWeight.Black,
-                                        color = TextPrimary
+                                        color = TextPrimary,
+                                        letterSpacing = 0.sp,
+                                        maxLines = 1
                                     )
                                     DeveloperCreditBadge(compact = true)
                                 }

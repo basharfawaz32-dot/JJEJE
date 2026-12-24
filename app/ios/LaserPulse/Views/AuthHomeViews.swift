@@ -1,307 +1,7 @@
 import SwiftUI
 import UIKit
 
-// MARK: - Google iOS OAuth Client Setup Sheet (100% Free Google Cloud Setup)
-
-struct GoogleIosClientSetupSheet: View {
-    @ObservedObject var store: GameStore
-    @State private var clientIdInput: String = ""
-    @State private var localError: String? = nil
-    @Environment(\.dismiss) private var dismiss
-    @Environment(\.lwPalette) private var pal
-
-    private let bundleId = "com.aistudio.lightwarslan.xktpqr"
-
-    var body: some View {
-        ZStack {
-            pal.studioBg.ignoresSafeArea()
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        GoogleLogoView(size: 24)
-                        Text("تفعيل تسجيل الدخول عبر قوقل على iOS")
-                            .font(LWFont.alexandria(17, weight: .black))
-                            .foregroundColor(pal.studioInk)
-                        Spacer()
-                        Button {
-                            dismiss()
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundColor(pal.studioInk)
-                                .frame(width: 48, height: 48)
-                        }
-                        .accessibilityLabel("إغلاق")
-                    }
-
-                    Text("أنشئ معرّف iOS OAuth مجاني من Google Cloud أو Firebase لنفس المشروع بدون أي اشتراك مدفوع والصقه هنا مرة واحدة:")
-                        .font(LWFont.cairo(12, weight: .semibold))
-                        .foregroundColor(pal.studioMuted)
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("1. في Google Cloud Console ← APIs & Services ← Credentials ← Create OAuth client ID ← اختر iOS")
-                            .font(LWFont.cairo(11, weight: .bold))
-                            .foregroundColor(pal.studioInk)
-                        Text("2. أدخل Bundle ID التالي بالضبط:")
-                            .font(LWFont.cairo(11, weight: .bold))
-                            .foregroundColor(pal.studioInk)
-                        HStack {
-                            Text(bundleId)
-                                .font(LWFont.mono(12, weight: .bold))
-                                .foregroundColor(LWPalette.tungstenGoldBright)
-                                .lineLimit(1)
-                            Spacer()
-                            Button {
-                                UIPasteboard.general.string = bundleId
-                                store.showToast("تم نسخ Bundle ID!")
-                            } label: {
-                                Label("نسخ", systemImage: "doc.on.doc.fill")
-                                    .font(LWFont.cairo(11, weight: .black))
-                                    .foregroundColor(LWPalette.broadcastWhite)
-                                    .padding(.horizontal, 10)
-                                    .frame(minHeight: 40)
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(ChamferedRectShape(cut: 8).fill(LWPalette.hudInk))
-
-                        Text("3. انسخ Client ID الناتج (ينتهي بـ .apps.googleusercontent.com) والصقه هنا:")
-                            .font(LWFont.cairo(11, weight: .bold))
-                            .foregroundColor(pal.studioInk)
-                    }
-                    .padding(12)
-                    .background(ChamferedRectShape(cut: 10).fill(pal.studioSurface))
-                    .overlay(ChamferedRectShape(cut: 10).stroke(pal.studioBorder, lineWidth: 1))
-
-                    TextField("550427041031-xxxxxxxx.apps.googleusercontent.com", text: $clientIdInput)
-                        .font(LWFont.mono(12))
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 48)
-                        .background(pal.studioPanel)
-                        .clipShape(ChamferedRectShape(cut: 8))
-                        .overlay(ChamferedRectShape(cut: 8).stroke(pal.alphaBlue, lineWidth: 1.4))
-                        .foregroundColor(pal.studioInk)
-
-                    if let err = localError {
-                        Text(err)
-                            .font(LWFont.cairo(11, weight: .bold))
-                            .foregroundColor(pal.broadcastRed)
-                    }
-
-                    LWPrimaryButton(
-                        title: "حفظ وتسجيل الدخول عبر قوقل الآن",
-                        icon: "checkmark.shield.fill",
-                        color: pal.alphaBlue,
-                        compact: true
-                    ) {
-                        let cleaned = clientIdInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard FirebaseRestService.isValidGoogleClientId(cleaned) else {
-                            localError = "تأكد أن المعرّف صحيح وينتهي بـ .apps.googleusercontent.com"
-                            return
-                        }
-                        localError = nil
-                        store.signInWithGoogle(iosClientIdOverride: cleaned)
-                    }
-                }
-                .padding(20)
-            }
-        }
-        .onAppear {
-            clientIdInput = store.configuredIosClientId
-        }
-    }
-}
-
-// MARK: - 1) AuthView (Exact 2-Column Match to Android AuthScreen.kt — Google Sign-In Only + Guest Mode)
-
-struct AuthView: View {
-    @ObservedObject var store: GameStore
-    @State private var guestName: String = ""
-    @Environment(\.lwPalette) private var pal
-
-    var body: some View {
-        GeometryReader { geo in
-            let isTablet = geo.size.width >= 900 && geo.size.height >= 560
-            ZStack {
-                LWStudioBackdrop(imageName: "img_studio_lobby_bg", opacity: 0.72)
-
-                HStack(spacing: isTablet ? 32 : 16) {
-                    // Right Side (RTL): Brand Identity & Feature List
-                    ScrollView(showsIndicators: false) {
-                        VStack(alignment: .leading, spacing: isTablet ? 16 : 10) {
-                            HStack(spacing: 14) {
-                                let logoShape = ChamferedRectShape(cut: 13)
-                                Image("ic_pulse_logo")
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: isTablet ? 76 : 56, height: isTablet ? 76 : 56)
-                                    .background(Color(hex: 0x101318))
-                                    .clipShape(logoShape)
-                                    .overlay(logoShape.stroke(pal.broadcastRed, lineWidth: 1.8))
-
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text(LWBrand.appNameAr)
-                                        .font(LWFont.alexandria(isTablet ? 34 : 25, weight: .black))
-                                        .foregroundColor(pal.studioInk)
-                                    HStack(spacing: 8) {
-                                        BroadcastTagPill(text: "الإصدار الرسمي", backgroundColor: pal.broadcastRed, contentColor: LWPalette.broadcastWhite)
-                                        Text("v\(LWBrand.versionName)")
-                                            .font(LWFont.barlow(14, weight: .black))
-                                            .foregroundColor(pal.studioMuted)
-                                    }
-                                }
-                            }
-
-                            Text("احفظ تقدمك وأضف أصدقاءك أو ابدأ كضيف فوراً")
-                                .font(LWFont.alexandria(isTablet ? 18 : 14, weight: .black))
-                                .foregroundColor(pal.studioInk)
-
-                            Text("اللعب داخل الغرفة يبقى 100% محلياً عبر الواي فاي ونقطة الاتصال بدون إنترنت — السحابة مخصصة فقط لحفظ الحساب وقائمة المتصدرين والأصدقاء.")
-                                .font(LWFont.cairo(isTablet ? 13 : 11))
-                                .foregroundColor(pal.studioMuted)
-                                .lineSpacing(3)
-
-                            VStack(alignment: .leading, spacing: 6) {
-                                featureLine(icon: "wifi.router.fill", text: "مباريات محلية حتى 8 لاعبين + طور 2 ضد 2 و3 ضد 3 (أندرويد وآيفون)", tint: pal.tacticalGreen)
-                                featureLine(icon: "chart.bar.fill", text: "قائمة متصدرين حقيقية متاحة للضيوف أيضاً", tint: pal.tungstenGold)
-                                featureLine(icon: "person.2.fill", text: "إضافة الأصدقاء بكود خاص ومزامنة التقدم (عبر حساب قوقل)", tint: pal.alphaBlue)
-                                featureLine(icon: "hand.raised.fill", text: "سلاح 3D بتفاصيل اليد القتالية مثل اللعبة الأصلية", tint: pal.broadcastRed)
-                            }
-
-                            DeveloperCreditBadge(compact: false)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxWidth: .infinity)
-
-                    // Left Side (RTL): Sign-In with Google / Guest Card
-                    let cardShape = ChamferedRectShape(cut: 18)
-                    ScrollView(showsIndicators: false) {
-                        VStack(spacing: isTablet ? 13 : 10) {
-                            Text("اختر طريقة الدخول")
-                                .font(LWFont.alexandria(isTablet ? 19 : 16, weight: .black))
-                                .foregroundColor(pal.studioInk)
-
-                            Button {
-                                store.signInWithGoogle()
-                            } label: {
-                                HStack(spacing: 10) {
-                                    if store.authLoading {
-                                        ProgressView()
-                                            .tint(Color(hex: 0x4285F4))
-                                    } else {
-                                        GoogleLogoView(size: 20)
-                                    }
-                                    Text(store.authLoading ? "جاري تسجيل الدخول عبر قوقل..." : "تسجيل الدخول عبر قوقل")
-                                        .font(LWFont.alexandria(13, weight: .bold))
-                                        .foregroundColor(Color(hex: 0x1F1F1F))
-                                    Spacer()
-                                    if !store.hasResolvedGoogleIosClientId {
-                                        Text("إعداد")
-                                            .font(LWFont.cairo(10, weight: .black))
-                                            .foregroundColor(Color(hex: 0x1A73E8))
-                                    }
-                                }
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: 48)
-                                .background(Color.white)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
-                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: 0xDADCE0), lineWidth: 1.4))
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(store.authLoading)
-
-                            Text("موصى به: يحفظ مستواك وإنجازاتك ويفعّل إضافة الأصدقاء والمنافسة في المتصدرين عبر حساب قوقل.")
-                                .font(LWFont.cairo(10))
-                                .foregroundColor(pal.studioMuted)
-                                .multilineTextAlignment(.center)
-
-                            if let errMsg = store.authErrorMessage, !errMsg.isEmpty {
-                                Text(errMsg)
-                                    .font(LWFont.cairo(11, weight: .bold))
-                                    .foregroundColor(pal.broadcastRed)
-                                    .multilineTextAlignment(.center)
-                                    .padding(9)
-                                    .frame(maxWidth: .infinity)
-                                    .background(ChamferedRectShape(cut: 8).fill(pal.broadcastRed.opacity(0.14)))
-                                    .overlay(ChamferedRectShape(cut: 8).stroke(pal.broadcastRed, lineWidth: 1))
-                            }
-
-                            HStack(spacing: 10) {
-                                Rectangle().fill(pal.studioBorder).frame(height: 1)
-                                Text("أو")
-                                    .font(LWFont.cairo(12, weight: .black))
-                                    .foregroundColor(pal.studioMuted)
-                                Rectangle().fill(pal.studioBorder).frame(height: 1)
-                            }
-
-                            VStack(alignment: .leading, spacing: 7) {
-                                Text("الدخول كضيف (تختار اسمك الآن وتقدر تربط قوقل لاحقاً)")
-                                    .font(LWFont.cairo(11, weight: .bold))
-                                    .foregroundColor(pal.studioInk)
-
-                                TextField("اسم الحساب كضيف", text: $guestName)
-                                    .font(LWFont.cairo(14, weight: .semibold))
-                                    .padding(.horizontal, 12)
-                                    .frame(minHeight: 48)
-                                    .background(pal.studioPanel)
-                                    .clipShape(ChamferedRectShape(cut: 8))
-                                    .overlay(ChamferedRectShape(cut: 8).stroke(pal.alphaBlue.opacity(0.65), lineWidth: 1.2))
-                                    .foregroundColor(pal.studioInk)
-
-                                LWPrimaryButton(
-                                    title: "المتابعة كضيف",
-                                    icon: "play.fill",
-                                    color: LWPalette.hudInk,
-                                    foreground: LWPalette.broadcastWhite,
-                                    compact: true
-                                ) {
-                                    store.completeAuthAsGuest(name: guestName)
-                                }
-                            }
-
-                            Text("بصفتك ضيفاً يمكنك اللعب المحلي الكامل مع أندرويد ومتابعة المتصدرين العالميين — إضافة الأصدقاء وحفظ الحساب تتطلب قوقل.")
-                                .font(LWFont.cairo(10))
-                                .foregroundColor(pal.studioMuted)
-                                .multilineTextAlignment(.center)
-                                .padding(8)
-                                .frame(maxWidth: .infinity)
-                                .background(pal.studioPanel)
-                                .clipShape(ChamferedRectShape(cut: 6))
-                        }
-                        .padding(isTablet ? 24 : 16)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .background(cardShape.fill(pal.studioSurface.opacity(0.96)))
-                    .overlay(cardShape.stroke(pal.studioInk, lineWidth: 2))
-                }
-                .padding(.horizontal, isTablet ? 36 : 18)
-                .padding(.vertical, isTablet ? 20 : 12)
-            }
-        }
-        .onAppear { guestName = store.playerName }
-        .sheet(isPresented: $store.showGoogleClientSetupSheet) {
-            GoogleIosClientSetupSheet(store: store)
-                .environment(\.lwPalette, pal)
-        }
-    }
-
-    private func featureLine(icon: String, text: String, tint: Color) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundColor(tint)
-            Text(text)
-                .font(LWFont.cairo(11, weight: .bold))
-                .foregroundColor(pal.studioInk)
-        }
-    }
-}
-
-// MARK: - 2) HomeView (Exact 1:1 RTL Valorant Sidebar + Non-Overlapping Hero Weapon Stage Matching Android HomeScreen.kt)
+// MARK: - 1) HomeView (Direct Launch — No Login Required, Exact RTL Valorant Sidebar + Floating Weapon Stage)
 
 struct HomeView: View {
     @ObservedObject var store: GameStore
@@ -361,6 +61,7 @@ struct HomeView: View {
 
                                 // Red Host Plate
                                 Button {
+                                    SoundEngine.shared.playUiConfirm()
                                     lan.startHosting(store: store)
                                     store.screen = .hostLobby
                                 } label: {
@@ -386,12 +87,12 @@ struct HomeView: View {
                                     .frame(minHeight: isTablet ? 64 : 52)
                                     .background(
                                         ZStack {
+                                            playShape.fill(pal.studioInk.opacity(0.28)).offset(x: 4, y: 4)
                                             playShape.fill(pal.broadcastRed)
                                             TacticalDiagonalHatchOverlay(color: .white, alpha: 0.08, step: 14).clipShape(playShape)
                                         }
                                     )
                                     .overlay(playShape.stroke(pal.studioInk, lineWidth: 1.8))
-                                    .shadow(color: pal.studioInk.opacity(0.28), radius: 0, x: 4, y: 4)
                                 }
                                 .buttonStyle(.plain)
 
@@ -399,6 +100,7 @@ struct HomeView: View {
 
                                 // Blue Join Plate
                                 Button {
+                                    SoundEngine.shared.playUiClick()
                                     lan.startDiscovery()
                                     store.screen = .joinLobby
                                 } label: {
@@ -412,9 +114,13 @@ struct HomeView: View {
                                             .foregroundColor(LWPalette.broadcastWhite)
                                     }
                                     .frame(maxWidth: .infinity, minHeight: isTablet ? 48 : 44)
-                                    .background(joinShape.fill(pal.alphaBlue))
+                                    .background(
+                                        ZStack {
+                                            joinShape.fill(pal.studioInk.opacity(0.18)).offset(x: 3, y: 3)
+                                            joinShape.fill(pal.alphaBlue)
+                                        }
+                                    )
                                     .overlay(joinShape.stroke(pal.studioInk, lineWidth: 1.5))
-                                    .shadow(color: pal.studioInk.opacity(0.18), radius: 0, x: 3, y: 3)
                                 }
                                 .buttonStyle(.plain)
 
@@ -455,6 +161,7 @@ struct HomeView: View {
                         let profileShape = ChamferedRectShape(cut: 9)
                         let activeCard = store.activeTagCard
                         Button {
+                            SoundEngine.shared.playUiClick()
                             store.screen = .settings
                         } label: {
                             HStack(spacing: 10) {
@@ -544,6 +251,7 @@ struct HomeView: View {
                                 Spacer()
 
                                 Button {
+                                    SoundEngine.shared.playUiClick()
                                     store.isDarkMode.toggle()
                                     store.save()
                                 } label: {
@@ -568,9 +276,11 @@ struct HomeView: View {
                             // 2) Flexible Floating Chamfered Weapon Stage Pad
                             let stageShape = ChamferedRectShape(cut: 22)
                             Button {
+                                SoundEngine.shared.playUiClick()
                                 store.screen = .loadout
                             } label: {
                                 ZStack {
+                                    stageShape.fill(pal.studioInk.opacity(0.20)).offset(x: 6, y: 6)
                                     stageShape.fill(pal.studioWeaponPad)
                                     Image(equipped.imageName)
                                         .resizable()
@@ -606,7 +316,6 @@ struct HomeView: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .frame(minHeight: 130, maxHeight: isTablet ? 340 : 210)
-                                .shadow(color: pal.studioInk.opacity(0.20), radius: 0, x: 6, y: 6)
                                 .offset(y: weaponFloatY)
                             }
                             .buttonStyle(.plain)
@@ -660,7 +369,10 @@ struct HomeView: View {
         isTablet: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        Button {
+            SoundEngine.shared.playUiClick()
+            action()
+        } label: {
             VStack(spacing: 0) {
                 HStack {
                     HStack(spacing: 9) {

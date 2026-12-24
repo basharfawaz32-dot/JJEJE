@@ -56,12 +56,13 @@ struct LoadoutView: View {
                                         .resizable()
                                         .scaledToFit()
                                         .frame(maxWidth: .infinity)
-                                        .frame(height: isTablet ? 130 : 88)
+                                        .frame(height: isTablet ? 124 : 74)
 
                                     Text("\(equipped.fireMode.labelAr) • \(equipped.featureAr)")
                                         .font(LWFont.cairo(10, weight: .bold))
                                         .foregroundColor(Color(hex: 0x4A505C))
                                         .lineLimit(1)
+                                        .minimumScaleFactor(0.82)
 
                                     HStack(spacing: 5) {
                                         TacticalStatBadge(label: "الضرر", value: "\(equipped.damage)", accent: pal.broadcastRed)
@@ -73,7 +74,7 @@ struct LoadoutView: View {
                             }
 
                             LWPrimaryButton(
-                                title: "ورشة تعديل السلاح (القطع والطلاء والشعاع)",
+                                title: "ورشة تعديل السلاح",
                                 icon: "wrench.and.screwdriver.fill",
                                 color: pal.tungstenGold,
                                 compact: true
@@ -142,13 +143,22 @@ struct LoadoutView: View {
                 .padding(.vertical, 8)
             }
         }
-        .onChange(of: store.equipFlashBang) { _ in store.save() }
-        .onChange(of: store.equipCooldownDevice) { _ in store.save() }
+        .onChange(of: store.equipFlashBang) { _ in
+            SoundEngine.shared.playUiClick()
+            store.save()
+        }
+        .onChange(of: store.equipCooldownDevice) { _ in
+            SoundEngine.shared.playUiClick()
+            store.save()
+        }
     }
 
     private func filterChip(title: String, active: Bool, action: @escaping () -> Void) -> some View {
         let shape = SlantedPlateShape(skew: 7)
-        return Button(action: action) {
+        return Button {
+            SoundEngine.shared.playUiClick()
+            action()
+        } label: {
             Text(title)
                 .font(LWFont.alexandria(11, weight: .black))
                 .foregroundColor(active ? LWPalette.broadcastWhite : pal.studioInk)
@@ -411,7 +421,10 @@ struct GunsmithView: View {
                                 ForEach(AttachmentSlot.allCases) { slot in
                                     let active = activeSlot == slot
                                     let shape = SlantedPlateShape(skew: 6)
-                                    Button { activeSlot = slot } label: {
+                                    Button {
+                                        SoundEngine.shared.playUiClick()
+                                        activeSlot = slot
+                                    } label: {
                                         Text(slot.shortAr)
                                             .font(LWFont.alexandria(12, weight: .black))
                                             .foregroundColor(active ? LWPalette.broadcastWhite : pal.studioInk)
@@ -716,7 +729,9 @@ struct CratesView: View {
                         }
                         .frame(width: isTablet ? 220 : 152, height: isTablet ? 220 : 152)
                         .clipShape(crateShape)
-                        .shadow(color: LWPalette.hudInk.opacity(0.24), radius: 0, x: 5, y: 5)
+                        .background(
+                            crateShape.fill(LWPalette.hudInk.opacity(0.24)).offset(x: 5, y: 5)
+                        )
 
                         Text("نسب الحصول على الندرة")
                             .font(LWFont.cairo(11, weight: .black))

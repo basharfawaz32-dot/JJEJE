@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 11) LeaderboardView (Exact Match to Android LeaderboardScreen.kt + Google Friends Sync)
+// MARK: - 11) LeaderboardView (Exact Match to Android LeaderboardScreen.kt)
 
 struct LeaderboardView: View {
     @ObservedObject var store: GameStore
@@ -65,34 +65,11 @@ struct LeaderboardView: View {
                                     TacticalStatBadge(label: "الإقصاءات", value: "\(store.totalEliminations)", accent: pal.tacticalGreen)
                                 }
 
-                                if !store.isGoogleSignedIn {
-                                    Text("قراءة الترتيب العالمي متاحة فوراً للضيوف؛ اربط حسابك بقوقل لتظهر نقاطك عالمياً وتضيف الأصدقاء.")
-                                        .font(LWFont.cairo(10))
-                                        .foregroundColor(pal.tungstenGold)
-                                        .multilineTextAlignment(.center)
-                                        .padding(.top, 2)
-
-                                    Button {
-                                        store.signInWithGoogle()
-                                    } label: {
-                                        HStack(spacing: 8) {
-                                            if store.authLoading {
-                                                ProgressView().tint(Color(hex: 0x4285F4))
-                                            } else {
-                                                GoogleLogoView(size: 16)
-                                            }
-                                            Text("ربط بحساب قوقل")
-                                                .font(LWFont.alexandria(11, weight: .bold))
-                                                .foregroundColor(Color(hex: 0x1F1F1F))
-                                        }
-                                        .frame(maxWidth: .infinity, minHeight: 48)
-                                        .background(Color.white)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(hex: 0xDADCE0), lineWidth: 1.2))
-                                    }
-                                    .buttonStyle(.plain)
-                                    .disabled(store.authLoading)
-                                }
+                                Text("يمكنك تصفح المتصدرين العالميين والنتائج المحلية فوراً بدون تسجيل دخول.")
+                                    .font(LWFont.cairo(10))
+                                    .foregroundColor(pal.studioMuted)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.top, 2)
                             }
                             .frame(maxWidth: .infinity)
                         }
@@ -110,6 +87,7 @@ struct LeaderboardView: View {
                             }
                             if showGlobal {
                                 Button {
+                                    SoundEngine.shared.playUiClick()
                                     store.fetchGlobalLeaderboard()
                                 } label: {
                                     Image(systemName: "arrow.clockwise")
@@ -168,7 +146,6 @@ struct LeaderboardView: View {
                                             default: return pal.studioMuted
                                             }
                                         }()
-                                        let isFriendAlready = store.friends.contains(where: { $0.friendUid == entry.id })
                                         LWCard(accent: entry.isLocal ? pal.alphaBlue : rankColor.opacity(0.65), padding: 10) {
                                             HStack(spacing: 10) {
                                                 Text("#\(entry.rank)")
@@ -193,22 +170,6 @@ struct LeaderboardView: View {
                                                         .frame(minWidth: 74, maxWidth: 88)
                                                     TacticalStatBadge(label: "إقصاء", value: "\(entry.eliminations)", accent: pal.tacticalGreen)
                                                         .frame(minWidth: 78, maxWidth: 92)
-                                                }
-
-                                                if showGlobal && store.isGoogleSignedIn && !entry.isLocal {
-                                                    Button {
-                                                        if !isFriendAlready {
-                                                            store.addFriendFromLeaderboard(entry)
-                                                        }
-                                                    } label: {
-                                                        Image(systemName: isFriendAlready ? "checkmark.circle.fill" : "person.badge.plus")
-                                                            .font(.system(size: 17, weight: .bold))
-                                                            .foregroundColor(isFriendAlready ? pal.tacticalGreen : pal.alphaBlue)
-                                                            .frame(width: 48, height: 48)
-                                                    }
-                                                    .buttonStyle(.plain)
-                                                    .disabled(isFriendAlready)
-                                                    .accessibilityLabel(isFriendAlready ? "صديق مضاف" : "إضافة صديق")
                                                 }
                                             }
                                         }
@@ -241,15 +202,14 @@ struct LeaderboardView: View {
                 store.fetchGlobalLeaderboard()
             }
         }
-        .sheet(isPresented: $store.showGoogleClientSetupSheet) {
-            GoogleIosClientSetupSheet(store: store)
-                .environment(\.lwPalette, pal)
-        }
     }
 
     private func boardTabChip(label: String, icon: String, selected: Bool, accent: Color, action: @escaping () -> Void) -> some View {
         let shape = ChamferedRectShape(cut: 7)
-        return Button(action: action) {
+        return Button {
+            SoundEngine.shared.playUiClick()
+            action()
+        } label: {
             HStack(spacing: 6) {
                 Image(systemName: icon)
                     .font(.system(size: 14, weight: .bold))
@@ -267,7 +227,7 @@ struct LeaderboardView: View {
     }
 }
 
-// MARK: - 12) FriendsView (Matches Android FriendsScreen.kt + Cloud Google Friends Sync)
+// MARK: - 12) FriendsView (Matches Android FriendsScreen.kt)
 
 struct FriendsView: View {
     @ObservedObject var store: GameStore
@@ -280,7 +240,7 @@ struct FriendsView: View {
             VStack(spacing: 0) {
                 LWTopHeader(
                     title: "الأصدقاء (\(store.friends.count))",
-                    subtitle: store.isGoogleSignedIn ? "قائمة أصدقاء موثّقة ومزامنة عبر قوقل" : "شارك كودك وأضف أصدقاءك للمنافسة المحلية",
+                    subtitle: "شارك كودك وأضف أصدقاءك للمنافسة المحلية عبر الواي فاي",
                     onBack: { store.screen = .home },
                     trailingText: store.myFriendCode
                 )
@@ -303,6 +263,7 @@ struct FriendsView: View {
                                             .tracking(3)
                                         Spacer()
                                         Button {
+                                            SoundEngine.shared.playUiConfirm()
                                             UIPasteboard.general.string = store.myFriendCode
                                             store.showToast("تم نسخ كود الصداقة!")
                                         } label: {
@@ -323,7 +284,7 @@ struct FriendsView: View {
                                 VStack(alignment: .leading, spacing: 8) {
                                     TacticalSectionHeader(
                                         title: "إضافة صديق بالكود",
-                                        subtitle: store.isGoogleSignedIn ? "يبحث سحابياً عن كود صديقك (6 أحرف/أرقام)" : "أدخل الكود المكوّن من 6 أحرف/أرقام",
+                                        subtitle: "أدخل الكود المكوّن من 4 إلى 6 أحرف/أرقام",
                                         accent: pal.alphaBlue
                                     )
                                     TextField("مثال: A7K9P2", text: $codeInput)
@@ -337,23 +298,21 @@ struct FriendsView: View {
                                         .overlay(ChamferedRectShape(cut: 7).stroke(pal.studioBorder, lineWidth: 1))
                                         .foregroundColor(pal.studioInk)
 
-                                    if !store.isGoogleSignedIn {
-                                        TextField("اسم الصديق (اختياري)", text: $nameInput)
-                                            .font(LWFont.cairo(12))
-                                            .padding(.horizontal, 10)
-                                            .frame(minHeight: 48)
-                                            .background(pal.studioPanel)
-                                            .clipShape(ChamferedRectShape(cut: 7))
-                                            .overlay(ChamferedRectShape(cut: 7).stroke(pal.studioBorder, lineWidth: 1))
-                                            .foregroundColor(pal.studioInk)
-                                    }
+                                    TextField("اسم الصديق (اختياري)", text: $nameInput)
+                                        .font(LWFont.cairo(12))
+                                        .padding(.horizontal, 10)
+                                        .frame(minHeight: 48)
+                                        .background(pal.studioPanel)
+                                        .clipShape(ChamferedRectShape(cut: 7))
+                                        .overlay(ChamferedRectShape(cut: 7).stroke(pal.studioBorder, lineWidth: 1))
+                                        .foregroundColor(pal.studioInk)
 
                                     LWPrimaryButton(
-                                        title: store.isGoogleSignedIn ? "إضافة صديق من السحابة" : "إضافة صديق محلي",
+                                        title: "إضافة صديق",
                                         icon: "person.badge.plus",
                                         color: pal.alphaBlue,
                                         compact: true,
-                                        enabled: codeInput.trimmingCharacters(in: .whitespacesAndNewlines).count >= (store.isGoogleSignedIn ? 6 : 4)
+                                        enabled: codeInput.trimmingCharacters(in: .whitespacesAndNewlines).count >= 4
                                     ) {
                                         store.addFriend(code: codeInput, name: nameInput)
                                         codeInput = ""; nameInput = ""
@@ -370,30 +329,16 @@ struct FriendsView: View {
                             HStack {
                                 TacticalSectionHeader(
                                     title: "قائمة أصدقائك (\(store.friends.count))",
-                                    subtitle: store.isGoogleSignedIn ? "متزامنة عبر حساب قوقل • اللعب 100% محلي" : "المنافسة واللعب عبر الواي فاي المحلي 100%",
+                                    subtitle: "محفوظة على جهازك • اللعب عبر الواي فاي المحلي 100%",
                                     accent: pal.tacticalGreen
                                 )
                                 Spacer()
-                                if store.isGoogleSignedIn {
-                                    Button {
-                                        store.refreshCloudFriends()
-                                        store.showToast("تم تحديث قائمة الأصدقاء")
-                                    } label: {
-                                        Image(systemName: "arrow.clockwise")
-                                            .font(.system(size: 16, weight: .bold))
-                                            .foregroundColor(pal.tacticalGreen)
-                                            .frame(width: 48, height: 48)
-                                    }
-                                    .accessibilityLabel("تحديث الأصدقاء")
-                                }
                             }
 
                             if store.friends.isEmpty {
                                 VStack(spacing: 8) {
                                     Spacer()
-                                    Text(store.isGoogleSignedIn
-                                         ? "لا يوجد أصدقاء مضافون سحابياً بعد.\nأدخل كود صديقك أعلاه أو أضف لاعباً من قائمة المتصدرين."
-                                         : "لا يوجد أصدقاء بعد.\nأضف صديقك بالكود أعلاه للمقارنة في لوحة الصدارة المحلية.")
+                                    Text("لا يوجد أصدقاء بعد.\nأضف صديقك بالكود أعلاه للمقارنة في لوحة الصدارة المحلية.")
                                         .font(LWFont.cairo(12, weight: .bold))
                                         .foregroundColor(pal.studioMuted)
                                         .multilineTextAlignment(.center)
@@ -443,15 +388,10 @@ struct FriendsView: View {
                 .padding(.vertical, 10)
             }
         }
-        .onAppear {
-            if store.isGoogleSignedIn {
-                store.refreshCloudFriends()
-            }
-        }
     }
 }
 
-// MARK: - 13) SettingsView (Exact Match to Android SettingsScreen.kt — Google Sign-In & Zero Apple Mentions)
+// MARK: - 13) SettingsView (Zero Login Required — Local Profile, Audio & Gameplay Preferences)
 
 struct SettingsView: View {
     @ObservedObject var store: GameStore
@@ -468,71 +408,15 @@ struct SettingsView: View {
                 )
 
                 HStack(spacing: isTablet ? 20 : 14) {
-                    // Right Column (RTL): Google Account, Name, Stats, Version/Developer
+                    // Right Column (RTL): Name, Stats, Version/Developer (No Login)
                     ScrollView(showsIndicators: false) {
                         VStack(spacing: 10) {
-                            // Account Card (Matches Android SettingsScreen.kt)
-                            LWCard(accent: store.isGoogleSignedIn ? pal.tacticalGreen : pal.tungstenGold, padding: 14) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    if store.isGoogleSignedIn {
-                                        TacticalSectionHeader(
-                                            title: "حساب قوقل موثّق",
-                                            subtitle: store.authEmail ?? "متصل بالمزامنة السحابية الآمنة",
-                                            accent: pal.tacticalGreen
-                                        )
-                                        HStack(spacing: 8) {
-                                            LWSecondaryButton(title: "مزامنة السحابة الآن", icon: "arrow.triangle.2.circlepath", accent: pal.alphaBlue) {
-                                                store.syncCloudProgress()
-                                                store.showToast("تمت مزامنة التقدم مع السيرفر!")
-                                            }
-                                            LWSecondaryButton(title: "تسجيل الخروج", icon: "rectangle.portrait.and.arrow.right", accent: pal.broadcastRed) {
-                                                store.signOutGoogle()
-                                            }
-                                        }
-                                    } else {
-                                        TacticalSectionHeader(
-                                            title: "حساب ضيف",
-                                            subtitle: "اربط حسابك عبر قوقل لحفظ التقدم وإضافة الأصدقاء",
-                                            accent: pal.tungstenGold
-                                        )
-                                        Button {
-                                            store.signInWithGoogle()
-                                        } label: {
-                                            HStack(spacing: 10) {
-                                                if store.authLoading {
-                                                    ProgressView().tint(Color(hex: 0x4285F4))
-                                                } else {
-                                                    GoogleLogoView(size: 18)
-                                                }
-                                                Text(store.authLoading ? "جاري الربط..." : "تسجيل الدخول عبر قوقل")
-                                                    .font(LWFont.alexandria(13, weight: .bold))
-                                                    .foregroundColor(Color(hex: 0x1F1F1F))
-                                                Spacer()
-                                            }
-                                            .padding(.horizontal, 14)
-                                            .frame(maxWidth: .infinity, minHeight: 48)
-                                            .background(Color.white)
-                                            .clipShape(RoundedRectangle(cornerRadius: 9))
-                                            .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color(hex: 0xDADCE0), lineWidth: 1.3))
-                                        }
-                                        .buttonStyle(.plain)
-                                        .disabled(store.authLoading)
-
-                                        if let err = store.authErrorMessage, !err.isEmpty {
-                                            Text(err)
-                                                .font(LWFont.cairo(10, weight: .bold))
-                                                .foregroundColor(pal.broadcastRed)
-                                        }
-                                    }
-                                }
-                            }
-
                             // Name Card
                             LWCard(accent: pal.alphaBlue, padding: 14) {
                                 VStack(alignment: .leading, spacing: 8) {
                                     TacticalSectionHeader(
                                         title: "اسم اللاعب",
-                                        subtitle: "يظهر لأصدقائك داخل الغرف المحلية والمتصدرين",
+                                        subtitle: "يظهر لأصدقائك داخل الغرف المحلية",
                                         accent: pal.alphaBlue
                                     )
                                     HStack(spacing: 8) {
@@ -549,9 +433,7 @@ struct SettingsView: View {
                                             store.playerName = store.sanitizePlayerName(nameDraft)
                                             nameDraft = store.playerName
                                             store.save()
-                                            if store.isGoogleSignedIn {
-                                                store.syncCloudProgress()
-                                            }
+                                            SoundEngine.shared.playUiConfirm()
                                             store.showToast("تم تحديث الاسم!")
                                         }
                                     }
@@ -675,7 +557,10 @@ struct SettingsView: View {
             }
         }
         .onAppear { nameDraft = store.playerName }
-        .onChange(of: store.isDarkMode) { _ in store.save() }
+        .onChange(of: store.isDarkMode) { _ in
+            SoundEngine.shared.playUiClick()
+            store.save()
+        }
         .onChange(of: store.soundEnabled) { newVal in
             SoundEngine.shared.soundEnabled = newVal
             if newVal { SoundEngine.shared.playUiConfirm() }
@@ -683,14 +568,20 @@ struct SettingsView: View {
         }
         .onChange(of: store.hapticsEnabled) { newVal in
             SoundEngine.shared.hapticsEnabled = newVal
+            SoundEngine.shared.playUiClick()
             store.save()
         }
-        .onChange(of: store.cameraEnabled) { _ in store.save() }
-        .onChange(of: store.gyroAimEnabled) { _ in store.save() }
-        .onChange(of: store.lowPowerMode) { _ in store.save() }
-        .sheet(isPresented: $store.showGoogleClientSetupSheet) {
-            GoogleIosClientSetupSheet(store: store)
-                .environment(\.lwPalette, pal)
+        .onChange(of: store.cameraEnabled) { _ in
+            SoundEngine.shared.playUiClick()
+            store.save()
+        }
+        .onChange(of: store.gyroAimEnabled) { _ in
+            SoundEngine.shared.playUiClick()
+            store.save()
+        }
+        .onChange(of: store.lowPowerMode) { _ in
+            SoundEngine.shared.playUiClick()
+            store.save()
         }
     }
 

@@ -62,6 +62,7 @@ struct HostLobbyView: View {
                                             ForEach(GameMode.allCases) { mode in
                                                 let active = lan.config.mode == mode
                                                 Button {
+                                                    SoundEngine.shared.playUiClick()
                                                     var cfg = lan.config
                                                     cfg.mode = mode
                                                     cfg.friendlyFire = false
@@ -127,6 +128,7 @@ struct HostLobbyView: View {
                                                     Spacer()
                                                     if p.id == store.playerId && lan.config.mode.isTeamMode {
                                                         Button {
+                                                            SoundEngine.shared.playUiClick()
                                                             lan.toggleLocalTeam()
                                                         } label: {
                                                             Image(systemName: "arrow.left.arrow.right")
@@ -173,6 +175,7 @@ struct HostLobbyView: View {
 
     private func copyChip(title: String, value: String, accent: Color) -> some View {
         Button {
+            SoundEngine.shared.playUiConfirm()
             UIPasteboard.general.string = value
             store.showToast("تم نسخ \(title)")
         } label: {
@@ -201,7 +204,10 @@ struct HostLobbyView: View {
                 .frame(width: 44, alignment: .leading)
             ForEach(options, id: \.0) { val, lbl in
                 let active = val == selected
-                Button { onPick(val) } label: {
+                Button {
+                    SoundEngine.shared.playUiClick()
+                    onPick(val)
+                } label: {
                     Text(lbl)
                         .font(LWFont.cairo(10, weight: .black))
                         .foregroundColor(active ? LWPalette.broadcastWhite : pal.studioInk)
@@ -267,6 +273,7 @@ struct JoinLobbyView: View {
                                         VStack(spacing: 8) {
                                             ForEach(lan.discoveredRooms) { room in
                                                 Button {
+                                                    SoundEngine.shared.playUiConfirm()
                                                     lan.joinRoom(ip: room.hostIp, port: UInt16(room.port), store: store)
                                                 } label: {
                                                     HStack {
@@ -314,10 +321,19 @@ struct JoinLobbyView: View {
                                     lan.joinRoom(ip: manualIp, store: store)
                                 }
 
-                                if let status = lan.statusMessage {
+                                if lan.isConnecting {
+                                    HStack(spacing: 8) {
+                                        ProgressView()
+                                            .tint(pal.alphaBlue)
+                                        Text(lan.statusMessage ?? "جاري الاتصال...")
+                                            .font(LWFont.cairo(11, weight: .bold))
+                                            .foregroundColor(pal.alphaBlue)
+                                    }
+                                } else if let status = lan.statusMessage {
+                                    let isError = status.contains("تعذر") || status.contains("انتهت") || status.contains("أدخل")
                                     Text(status)
                                         .font(LWFont.cairo(11, weight: .semibold))
-                                        .foregroundColor(pal.tungstenGold)
+                                        .foregroundColor(isError ? pal.broadcastRed : pal.tungstenGold)
                                 }
 
                                 if lan.isConnectedToHost {
@@ -328,7 +344,10 @@ struct JoinLobbyView: View {
                                                 .foregroundColor(pal.tacticalGreen)
                                             Spacer()
                                             if lan.config.mode.isTeamMode {
-                                                Button("تبديل الفريق") { lan.toggleLocalTeam() }
+                                                Button("تبديل الفريق") {
+                                                    SoundEngine.shared.playUiClick()
+                                                    lan.toggleLocalTeam()
+                                                }
                                                     .font(LWFont.cairo(11, weight: .bold))
                                             }
                                         }
@@ -396,6 +415,7 @@ struct LanBattleView: View {
             VStack {
                 HStack(spacing: 10) {
                     Button {
+                        SoundEngine.shared.playUiClick()
                         lan.stopAll()
                         store.screen = .home
                     } label: {
@@ -455,6 +475,7 @@ struct LanBattleView: View {
                             ForEach(enemyPlayers) { enemy in
                                 let picked = selectedTargetId == enemy.id
                                 Button {
+                                    SoundEngine.shared.playUiClick()
                                     selectedTargetId = enemy.id
                                 } label: {
                                     HStack(spacing: 5) {
@@ -505,9 +526,11 @@ struct LanBattleView: View {
 
                     HStack(spacing: 10) {
                         battleIconButton(icon: "scope", label: "تصويب", active: store.isAds) {
+                            SoundEngine.shared.playUiClick()
                             store.isAds.toggle()
                         }
                         battleIconButton(icon: "eye.fill", label: "فحص", active: store.inspectActive) {
+                            SoundEngine.shared.playUiClick()
                             store.inspectActive.toggle()
                         }
                         battleIconButton(icon: "arrow.clockwise", label: "تلقيم", active: store.isReloading) {
@@ -722,9 +745,6 @@ struct MatchResultView: View {
                 .frame(maxWidth: .infinity)
             }
             .padding(20)
-        }
-        .onAppear {
-            store.syncCloudProgress()
         }
     }
 }
