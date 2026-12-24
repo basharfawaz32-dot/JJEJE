@@ -423,16 +423,32 @@ object Blaster3DMeshes {
             colorArgb = beamHex,
             emissionArgb = 0xFFFFFFFFL,
             emissionIntensity = 1.0f,
-            alpha = 0.95f,
+            alpha = 0.96f,
             unlit = true,
             additive = true
         )
-        muzzleFlashNode.addChild(WeaponNode3D("flashH", geometry = createPlane(0.16f, 0.16f), material = flashMat))
+        val flashCoreMat = PbrMaterial3D(
+            colorArgb = 0xFFFFFFFFL,
+            emissionArgb = 0xFFFFFFFFL,
+            emissionIntensity = 1.0f,
+            alpha = 0.98f,
+            unlit = true,
+            additive = true
+        )
+        muzzleFlashNode.addChild(WeaponNode3D("flashH", geometry = createPlane(0.21f, 0.085f), material = flashMat))
         muzzleFlashNode.addChild(
-            WeaponNode3D("flashV", geometry = createPlane(0.16f, 0.16f), material = flashMat)
+            WeaponNode3D("flashV", geometry = createPlane(0.21f, 0.085f), material = flashMat)
+                .setEuler(0f, 0f, PI.toFloat() / 2f)
+        )
+        muzzleFlashNode.addChild(
+            WeaponNode3D("flashDiag", geometry = createPlane(0.17f, 0.065f), material = flashMat)
+                .setEuler(0f, 0f, PI.toFloat() / 4f)
+        )
+        muzzleFlashNode.addChild(
+            WeaponNode3D("flashDepth", geometry = createPlane(0.18f, 0.14f), material = flashMat)
                 .setEuler(0f, PI.toFloat() / 2f, 0f)
         )
-        muzzleFlashNode.addChild(WeaponNode3D("flashCore", geometry = createSphere(0.032f, 8, 12), material = flashMat))
+        muzzleFlashNode.addChild(WeaponNode3D("flashCore", geometry = createSphere(0.036f, 8, 12), material = flashCoreMat))
         muzzleNode.addChild(muzzleFlashNode)
 
         // 11) First-person armored tactical hands & cuffs (in AR battle)

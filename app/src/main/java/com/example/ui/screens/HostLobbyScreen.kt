@@ -28,7 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.PlayArrow
@@ -285,6 +285,7 @@ fun HostLobbyScreen(
                                 }
                             }
                             Spacer(modifier = Modifier.height(8.dp))
+                            val hasCapturedSignature = state.localLanPlayer?.outfitSigCompact?.isNotBlank() == true || state.outfitCaptured
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -292,8 +293,8 @@ fun HostLobbyScreen(
                                     .clip(RoundedCornerShape(12.dp))
                                     .clickable(onClick = onCaptureOutfit)
                                     .testTag("pulse_test_button"),
-                                color = if (state.pulseTestActive) CyberGreen.copy(alpha = 0.24f) else SurfaceElevated.copy(alpha = 0.90f),
-                                border = BorderStroke(1.2.dp, if (state.pulseTestActive) CyberGreen else CyberAmber.copy(alpha = 0.72f)),
+                                color = if (hasCapturedSignature) CyberGreen.copy(alpha = 0.24f) else SurfaceElevated.copy(alpha = 0.90f),
+                                border = BorderStroke(1.2.dp, if (hasCapturedSignature) CyberGreen else CyberAmber.copy(alpha = 0.72f)),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Row(
@@ -302,17 +303,17 @@ fun HostLobbyScreen(
                                     horizontalArrangement = Arrangement.Center
                                 ) {
                                     Icon(
-                                        imageVector = if (state.pulseTestActive) Icons.Default.WifiTethering else Icons.Default.Bolt,
-                                        contentDescription = "اختبار النبضة التكتيكية",
-                                        tint = if (state.pulseTestActive) CyberGreen else CyberAmber,
+                                        imageVector = if (hasCapturedSignature) Icons.Default.CheckCircle else Icons.Default.CameraAlt,
+                                        contentDescription = "تصوير الوجه والملابس للتعرّف",
+                                        tint = if (hasCapturedSignature) CyberGreen else CyberAmber,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = if (state.pulseTestActive) "جاري بث النبضة التكتيكية..." else "اختبار النبضة التكتيكية",
+                                        text = if (hasCapturedSignature) "تم تصوير الوجه والملابس ✓ (إعادة التصوير)" else "تصوير الوجه والملابس للتعرّف",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = if (state.pulseTestActive) CyberGreen else CyberAmber
+                                        color = if (hasCapturedSignature) CyberGreen else CyberAmber
                                     )
                                 }
                             }
@@ -475,6 +476,38 @@ fun LobbyPlayerRow(
             )
             if (isTeamsMode) {
                 Text("فريق ${player.team.labelAr}", fontSize = 11.sp, color = badgeColor)
+            }
+        }
+        val parsedSig = com.example.tracking.OutfitSignature.fromCompactString(player.outfitSigCompact)
+        val hasIdentity = player.outfitSigCompact.isNotBlank()
+        Surface(
+            color = if (hasIdentity) CyberGreen.copy(alpha = 0.16f) else CyberAmber.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, if (hasIdentity) CyberGreen.copy(alpha = 0.75f) else CyberAmber.copy(alpha = 0.65f)),
+            shape = RoundedCornerShape(50),
+            modifier = Modifier
+                .padding(end = 4.dp)
+                .testTag("player_identity_badge_${player.id}")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (parsedSig != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .background(Color(HybridTrackingEngine.dominantPreviewColorArgb(parsedSig)), CircleShape)
+                            .border(0.8.dp, Color.White, CircleShape)
+                    )
+                }
+                Text(
+                    text = if (hasIdentity) "بصمة ✓" else "بانتظار التصوير",
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (hasIdentity) CyberGreen else CyberAmber,
+                    maxLines = 1
+                )
             }
         }
         if (canSwapTeam) {

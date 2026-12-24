@@ -121,13 +121,18 @@ fun HomeScreen(
 ) {
     val isDark = isLightWarsDarkTheme
     val equipped = state.selectedBlaster
-    val inf = rememberInfiniteTransition(label = "hero_stage")
-    val weaponFloatY by inf.animateFloat(
-        initialValue = -5f,
-        targetValue = 5f,
-        animationSpec = infiniteRepeatable(tween(2900, easing = EaseInOutSine), RepeatMode.Reverse),
-        label = "floatY"
-    )
+    val weaponFloatY = if (state.lowPowerMode) {
+        0f
+    } else {
+        val inf = rememberInfiniteTransition(label = "hero_stage")
+        val animatedFloatY by inf.animateFloat(
+            initialValue = -5f,
+            targetValue = 5f,
+            animationSpec = infiniteRepeatable(tween(2900, easing = EaseInOutSine), RepeatMode.Reverse),
+            label = "floatY"
+        )
+        animatedFloatY
+    }
     val totalBoxes = state.pendingLootBoxes.size + if (state.dailyLoginAvailable) 1 else 0
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(StudioBg)) {
@@ -508,8 +513,9 @@ fun HomeScreen(
                         Gunsmith3DPreview(
                             weapon = equipped,
                             customization = state.customization,
-                            autoSpin = true,
+                            autoSpin = !state.lowPowerMode,
                             interactive = false,
+                            lowPowerMode = state.lowPowerMode,
                             modifier = Modifier.fillMaxSize()
                         )
                         // شارة الندرة والفئة أعلى المنصة (نص داكن ثابت فوق خلفية السلاح الفاتحة)

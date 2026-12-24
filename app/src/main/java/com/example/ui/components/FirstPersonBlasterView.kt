@@ -22,6 +22,7 @@ fun FirstPersonBlasterView(
     swayX: Float = 0f,
     swayY: Float = 0f,
     isReloading: Boolean = false,
+    lowPowerMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     FirstPerson3DBlasterView(
@@ -34,6 +35,7 @@ fun FirstPersonBlasterView(
         swayX = swayX,
         swayY = swayY,
         isReloading = isReloading,
+        lowPowerMode = lowPowerMode,
         modifier = modifier
     )
 }

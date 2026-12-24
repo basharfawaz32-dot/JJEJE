@@ -2,6 +2,7 @@ package com.example.camera
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
@@ -10,6 +11,8 @@ import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.LinearEasing
@@ -120,22 +123,45 @@ fun ArenaViewfinder(
             } else null
         }
 
-        DisposableEffect(lifecycleOwner, previewView, enablePersonDetection) {
+        DisposableEffect(lifecycleOwner, previewView, enablePersonDetection, lowPowerMode) {
             val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
             var providerRef: ProcessCameraProvider? = null
             cameraProviderFuture.addListener({
                 try {
                     val provider = cameraProviderFuture.get()
                     providerRef = provider
-                    val preview = Preview.Builder().build().also {
+                    val previewBuilder = Preview.Builder()
+                    if (lowPowerMode) {
+                        previewBuilder.setResolutionSelector(
+                            ResolutionSelector.Builder()
+                                .setResolutionStrategy(
+                                    ResolutionStrategy(
+                                        Size(640, 480),
+                                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                                    )
+                                )
+                                .build()
+                        )
+                    }
+                    val preview = previewBuilder.build().also {
                         it.setSurfaceProvider(previewView.surfaceProvider)
                     }
                     val useCases = mutableListOf<androidx.camera.core.UseCase>(preview)
 
                     if (enablePersonDetection && poseDetector != null) {
-                        val minAnalyzeIntervalMs = if (lowPowerMode) 140L else 65L
+                        val minAnalyzeIntervalMs = if (lowPowerMode) 240L else 70L
+                        val targetAnalysisSize = if (lowPowerMode) Size(320, 240) else Size(480, 360)
+                        val analysisResSelector = ResolutionSelector.Builder()
+                            .setResolutionStrategy(
+                                ResolutionStrategy(
+                                    targetAnalysisSize,
+                                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                                )
+                            )
+                            .build()
                         var lastAnalyzeMs = 0L
                         val analyzer = ImageAnalysis.Builder()
+                            .setResolutionSelector(analysisResSelector)
                             .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                             .build().apply {
                                 setAnalyzer(analyzerExecutor) { imageProxy ->
@@ -154,11 +180,20 @@ fun ArenaViewfinder(
                                     val frameH = if (rotDeg == 90 || rotDeg == 270) imageProxy.width else imageProxy.height
                                     val teamColor = analyzeCenterBeaconColor(imageProxy)
                                     val centerFlatBlocked = isCenterPatchUniformObstruction(imageProxy)
-                                    val liveSig = if (lowPowerMode) "" else HybridTrackingEngine.extractOutfitSignatureFromYuv(imageProxy)?.toCompactString().orEmpty()
                                     val inputImage = InputImage.fromMediaImage(mediaImage, rotDeg)
 
                                     poseDetector.process(inputImage)
                                         .addOnSuccessListener { pose ->
+                                            val regions = computePoseFrameRegions(pose, frameW, frameH)
+                                            val liveSig = if (regions != null) {
+                                                HybridTrackingEngine.extractFaceAndOutfitSignatureFromYuv(
+                                                    image = imageProxy,
+                                                    headRegion = regions.first,
+                                                    torsoRegion = regions.second,
+                                                    sampleStep = if (lowPowerMode) 8 else 6
+                                                )?.toCompactString().orEmpty()
+                                            } else ""
+
                                             val result = evaluatePoseAgainstReticle(
                                                 pose = pose,
                                                 frameWidth = frameW,
@@ -174,8 +209,7 @@ fun ArenaViewfinder(
                                         .addOnFailureListener {
                                             onPersonSightUpdated(
                                                 PersonSightResult(
-                                                    detectedTeamColor = teamColor,
-                                                    liveOutfitSigCompact = liveSig
+                                                    detectedTeamColor = teamColor
                                                 )
                                             )
                                         }
@@ -426,6 +460,52 @@ private fun evaluatePoseAgainstReticle(
         centerUniformBlocked = centerUniformBlocked,
         detectedTeamColor = detectedTeamColor
     ).copy(liveOutfitSigCompact = liveOutfitSigCompact)
+}
+
+private fun computePoseFrameRegions(
+    pose: Pose,
+    frameWidth: Int,
+    frameHeight: Int
+): Pair<HybridTrackingEngine.NormalizedRegion, HybridTrackingEngine.NormalizedRegion>? {
+    if (frameWidth <= 0 || frameHeight <= 0) return null
+    val nose = pose.getPoseLandmark(PoseLandmark.NOSE)?.takeIf { it.inFrameLikelihood >= 0.35f }
+    val lSh = pose.getPoseLandmark(PoseLandmark.LEFT_SHOULDER)?.takeIf { it.inFrameLikelihood >= 0.35f }
+    val rSh = pose.getPoseLandmark(PoseLandmark.RIGHT_SHOULDER)?.takeIf { it.inFrameLikelihood >= 0.35f }
+    val lHip = pose.getPoseLandmark(PoseLandmark.LEFT_HIP)?.takeIf { it.inFrameLikelihood >= 0.30f }
+    val rHip = pose.getPoseLandmark(PoseLandmark.RIGHT_HIP)?.takeIf { it.inFrameLikelihood >= 0.30f }
+    if (nose == null && lSh == null && rSh == null) return null
+
+    fun nx(lm: PoseLandmark) = (lm.position.x / frameWidth.toFloat()).coerceIn(0.02f, 0.98f)
+    fun ny(lm: PoseLandmark) = (lm.position.y / frameHeight.toFloat()).coerceIn(0.02f, 0.98f)
+
+    val shWidth = if (lSh != null && rSh != null) {
+        abs(nx(lSh) - nx(rSh)).coerceIn(0.08f, 0.55f)
+    } else 0.16f
+
+    val centerX = listOfNotNull(lSh?.let(::nx), rSh?.let(::nx), nose?.let(::nx)).averageOrZero()
+    val shY = listOfNotNull(lSh?.let(::ny), rSh?.let(::ny)).averageOrNull()
+        ?: ((nose?.let(::ny) ?: 0.30f) + shWidth * 0.72f)
+    val hipY = listOfNotNull(lHip?.let(::ny), rHip?.let(::ny)).averageOrNull()
+        ?: (shY + shWidth * 1.35f)
+
+    val headCx = nose?.let(::nx) ?: centerX
+    val headCy = nose?.let(::ny) ?: (shY - shWidth * 0.55f)
+    val headHalf = (shWidth * 0.38f).coerceIn(0.05f, 0.18f)
+    val headRegion = HybridTrackingEngine.NormalizedRegion(
+        left = (headCx - headHalf).coerceIn(0.02f, 0.90f),
+        top = (headCy - headHalf * 1.05f).coerceIn(0.02f, 0.88f),
+        right = (headCx + headHalf).coerceIn(0.08f, 0.98f),
+        bottom = (headCy + headHalf * 0.95f).coerceIn(0.08f, 0.96f)
+    )
+
+    val torsoHalfW = (shWidth * 0.45f).coerceIn(0.07f, 0.28f)
+    val torsoRegion = HybridTrackingEngine.NormalizedRegion(
+        left = (centerX - torsoHalfW).coerceIn(0.02f, 0.90f),
+        top = (shY + 0.01f).coerceIn(0.05f, 0.90f),
+        right = (centerX + torsoHalfW).coerceIn(0.08f, 0.98f),
+        bottom = hipY.coerceIn((shY + 0.08f).coerceAtMost(0.96f), 0.98f)
+    )
+    return headRegion to torsoRegion
 }
 
 private fun List<Float>.averageOrZero(): Float = if (isEmpty()) 0f else (sum() / size)

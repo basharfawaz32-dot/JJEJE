@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -108,6 +109,7 @@ fun LanBattleScreen(
     onUsePowerUp: (PowerUpType) -> Unit,
     onColorTeamDetected: (Team?) -> Unit,
     onPersonSightUpdated: (PersonSightResult) -> Unit = {},
+    onAdsChanged: (Boolean) -> Unit = {},
     onExit: () -> Unit
 ) {
     BackHandler { onExit() }
@@ -122,6 +124,9 @@ fun LanBattleScreen(
 
     var isFireHeld by remember { mutableStateOf(false) }
     var isAds by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        onDispose { onAdsChanged(false) }
+    }
     var inspectActive by remember { mutableStateOf(false) }
     val inspectProgress by animateFloatAsState(
         targetValue = if (inspectActive) 1f else 0f,
@@ -243,6 +248,7 @@ fun LanBattleScreen(
             swayX = (state.roomYaw * 0.04f).coerceIn(-0.08f, 0.08f),
             swayY = (state.roomPitch * 0.04f).coerceIn(-0.08f, 0.08f),
             isReloading = state.isReloading,
+            lowPowerMode = state.lowPowerMode,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -496,7 +502,10 @@ fun LanBattleScreen(
                             modifier = Modifier
                                 .size(reloadSize)
                                 .clip(ChamferedRectShape(topEndCut = 8.dp, bottomStartCut = 8.dp))
-                                .clickable { isAds = !isAds }
+                                .clickable {
+                                    isAds = !isAds
+                                    onAdsChanged(isAds)
+                                }
                                 .testTag("lan_ads_button"),
                             color = if (isAds) TungstenGold else SurfaceCard.copy(alpha = 0.90f),
                             border = BorderStroke(1.dp, if (isAds) BroadcastWhite else SurfaceBorder),

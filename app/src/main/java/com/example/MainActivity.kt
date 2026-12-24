@@ -33,6 +33,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.camera.PlayerIdentityCaptureModal
 import com.example.data.GameScreen
 import com.example.ui.components.ChamferedRectShape
 import com.example.ui.screens.AuthScreen
@@ -110,7 +111,7 @@ class MainActivity : ComponentActivity() {
                                     onUpdateConfig = { viewModel.updateMatchConfig(it) },
                                     onToggleTeam = { viewModel.togglePlayerTeam(it) },
                                     onCopy = { lbl, txt -> viewModel.copyToClipboard(lbl, txt) },
-                                    onCaptureOutfit = { viewModel.triggerIdentityPulseTest() },
+                                    onCaptureOutfit = { viewModel.openIdentityScanner() },
                                     onStartMatch = { viewModel.startLanMatchFromHost() },
                                     onLeave = { viewModel.navigateHome() }
                                 )
@@ -119,7 +120,7 @@ class MainActivity : ComponentActivity() {
                                     onRefreshDiscovery = { viewModel.startSearchingRooms() },
                                     onJoinRoom = { ip, port -> viewModel.joinRoom(ip, port) },
                                     onToggleMyTeam = { viewModel.togglePlayerTeam(state.playerId) },
-                                    onCaptureOutfit = { viewModel.triggerIdentityPulseTest() },
+                                    onCaptureOutfit = { viewModel.openIdentityScanner() },
                                     onLeave = { viewModel.navigateHome() }
                                 )
                                 GameScreen.LAN_BATTLE -> LanBattleScreen(
@@ -130,6 +131,7 @@ class MainActivity : ComponentActivity() {
                                     onUsePowerUp = { viewModel.usePowerUp(it) },
                                     onColorTeamDetected = { viewModel.updateCameraDetectedTeam(it) },
                                     onPersonSightUpdated = { viewModel.updatePersonSight(it) },
+                                    onAdsChanged = { viewModel.setBattleAds(it) },
                                     onExit = { viewModel.navigateHome() }
                                 )
                                 GameScreen.MATCH_RESULT -> {
@@ -213,6 +215,14 @@ class MainActivity : ComponentActivity() {
                                     onBack = { viewModel.navigateHome() }
                                 )
                             }
+                        }
+
+                        if (state.showIdentityScanner) {
+                            PlayerIdentityCaptureModal(
+                                initialSignatureCompact = state.myOutfitSigCompact,
+                                onCaptured = { sigCompact -> viewModel.captureOutfitSignature(sigCompact) },
+                                onDismiss = { viewModel.closeIdentityScanner() }
+                            )
                         }
 
                         AnimatedVisibility(

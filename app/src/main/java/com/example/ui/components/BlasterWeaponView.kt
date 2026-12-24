@@ -22,6 +22,7 @@ fun BlasterWeaponView(
     swayX: Float = 0f,
     swayY: Float = 0f,
     isReloading: Boolean = false,
+    lowPowerMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val resolvedCustom = customization ?: BlasterCustomization()
@@ -37,6 +38,7 @@ fun BlasterWeaponView(
             swayX = swayX,
             swayY = swayY,
             isReloading = isReloading,
+            lowPowerMode = lowPowerMode,
             modifier = modifier
         )
     } else {
@@ -45,6 +47,7 @@ fun BlasterWeaponView(
             customization = resolvedCustom,
             autoSpin = true,
             interactive = false,
+            lowPowerMode = lowPowerMode,
             modifier = modifier
         )
     }

@@ -1452,5 +1452,154 @@ class LightWarsFullFeatureTest {
             hostManager.stopAll()
         }
     }
+
+    // =========================================================================
+    // 16) الإصدار v4.1.1 — تصوير الوجه والملابس + وضع الأداء المحسّن + مؤثرات الطلق
+    // =========================================================================
+
+    @Test
+    fun v4_1_1_face_plus_outfit_signature_disambiguates_identical_clothes() {
+        val neutralBlack = List(12) { 1f / 12f }
+        // لاعبان يرتديان قميصاً أسود متطابقاً، لكن لكل منهما بصمة وجه مختلفة
+        val playerAFair = com.example.tracking.OutfitSignature(
+            hueBins = neutralBlack,
+            avgSat = 0.08f,
+            avgVal = 0.12f,
+            faceHue = 22f,
+            faceSat = 0.25f,
+            faceVal = 0.88f
+        )
+        val playerBDark = com.example.tracking.OutfitSignature(
+            hueBins = neutralBlack,
+            avgSat = 0.08f,
+            avgVal = 0.12f,
+            faceHue = 24f,
+            faceSat = 0.58f,
+            faceVal = 0.34f
+        )
+
+        val compactA = playerAFair.toCompactString()
+        val parsedA = com.example.tracking.OutfitSignature.fromCompactString(compactA)
+        assertNotNull("يجب فك ترميز بصمة الوجه + الملابس (6 أجزاء) بنجاح", parsedA)
+        assertTrue(parsedA!!.hasFaceZone)
+
+        val selfSim = com.example.tracking.HybridTrackingEngine.computeOutfitSimilarity(playerAFair, parsedA)
+        val diffSim = com.example.tracking.HybridTrackingEngine.computeOutfitSimilarity(playerAFair, playerBDark)
+        assertTrue("تطابق نفس اللاعب يجب أن يكون أعلى من 0.95 ($selfSim)", selfSim > 0.95f)
+        assertTrue("اختلاف بصمة الوجه مع تشابه الملابس يجب أن يميز اللاعبين ($diffSim < $selfSim)", diffSim < 0.88f && diffSim < selfSim)
+    }
+
+    @Test
+    fun v4_1_1_viewmodel_identity_capture_syncs_and_lowpower_ads_sniper_fx() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = GamePreferences(app)
+        prefs.hasCompletedAuthChoice = true
+        prefs.unlockedBlasters = prefs.unlockedBlasters + "kestrel"
+
+        val vm = GameViewModel(app)
+        try {
+            vm.hostLocalRoom()
+            assertFalse(vm.uiState.value.showIdentityScanner)
+            vm.openIdentityScanner()
+            assertTrue("فتح نافذة تصوير الوجه والملابس يجب أن يحدّث الحالة", vm.uiState.value.showIdentityScanner)
+
+            val sampleSig = com.example.tracking.OutfitSignature(
+                hueBins = listOf(0.8f, 0.2f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+                avgSat = 0.72f,
+                avgVal = 0.65f,
+                faceHue = 21f,
+                faceSat = 0.34f,
+                faceVal = 0.78f
+            ).toCompactString()
+
+            vm.captureOutfitSignature(sampleSig)
+            assertFalse(vm.uiState.value.showIdentityScanner)
+            assertTrue(vm.uiState.value.outfitCaptured)
+            assertEquals(sampleSig, vm.uiState.value.myOutfitSigCompact)
+            assertEquals(sampleSig, vm.uiState.value.localLanPlayer?.outfitSigCompact)
+
+            vm.toggleLowPowerMode(true)
+            assertTrue(vm.uiState.value.lowPowerMode)
+
+            vm.selectBlaster("kestrel")
+            vm.onMatchStartedFromHost(0)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            vm.setBattleAds(true)
+            vm.fireLanWeapon()
+
+            val bullets = vm.uiState.value.activeBullets
+            assertTrue("يجب توليد مقذوف شعاعي عند إطلاق سلاح كيستريل", bullets.isNotEmpty())
+            val firstBullet = bullets.first()
+            assertTrue("سلاح كيستريل يجب أن يطلق شعاع قنص متوهج", firstBullet.isSniperBeam)
+            assertEquals("مصدر الطلقة في وضع التصويب ADS يجب أن ينطلق من محور المنظار", 0.50f, firstBullet.startXNorm, 0.01f)
+            assertEquals(0.55f, firstBullet.startYNorm, 0.01f)
+        } finally {
+            vm.closeIdentityScanner()
+            vm.navigateHome()
+        }
+    }
+
+    @Test
+    fun v4_1_1_compose_host_lobby_player_badges() {
+        composeTestRule.mainClock.autoAdvance = false
+        val capturedSig = com.example.tracking.OutfitSignature(
+            hueBins = listOf(0.8f, 0.1f, 0.1f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+            avgSat = 0.7f,
+            avgVal = 0.65f,
+            faceHue = 22f,
+            faceSat = 0.35f,
+            faceVal = 0.75f
+        ).toCompactString()
+
+        composeTestRule.setContent {
+            LightWarsTheme {
+                HostLobbyScreen(
+                    state = GameUiState(
+                        isHosting = true,
+                        roomCode = "9120",
+                        hostIp = "192.168.1.10",
+                        outfitCaptured = true,
+                        myOutfitSigCompact = capturedSig,
+                        lanPlayers = listOf(
+                            PlayerState(id = "p_ready", name = "مضيف", slotNumber = 1, isHost = true, outfitSigCompact = capturedSig),
+                            PlayerState(id = "p_wait", name = "ضيف", slotNumber = 2, outfitSigCompact = "")
+                        )
+                    ),
+                    onUpdateConfig = {},
+                    onToggleTeam = {},
+                    onCopy = { _, _ -> },
+                    onCaptureOutfit = {},
+                    onStartMatch = {},
+                    onLeave = {}
+                )
+            }
+        }
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("player_identity_badge_p_ready").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("player_identity_badge_p_wait").assertIsDisplayed()
+        composeTestRule.onNodeWithText("بصمة ✓").assertIsDisplayed()
+        composeTestRule.onNodeWithText("بانتظار التصوير").assertIsDisplayed()
+    }
+
+    @Test
+    fun v4_1_1_compose_identity_capture_modal() {
+        composeTestRule.mainClock.autoAdvance = false
+        var modalCapturedValue: String? = null
+        composeTestRule.setContent {
+            LightWarsTheme {
+                com.example.camera.PlayerIdentityCaptureModal(
+                    initialSignatureCompact = "",
+                    onCaptured = { modalCapturedValue = it },
+                    onDismiss = {}
+                )
+            }
+        }
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("identity_scanner_modal").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("capture_identity_confirm_button").assertIsDisplayed().performClick()
+        assertNotNull("الضغط على التقاط وحفظ البصمة يجب أن يرجع بصمة صالحة", modalCapturedValue)
+        assertTrue(com.example.tracking.OutfitSignature.fromCompactString(modalCapturedValue!!) != null)
+    }
 }
+
 

@@ -20,6 +20,7 @@ import com.example.cloud.GoogleAuthHelper
 import com.example.cloud.GoogleAuthOutcome
 import com.example.data.AttachmentSlot
 import com.example.data.BlasterCustomization
+import com.example.data.BlasterSoundType
 import com.example.data.BulletProjectile
 import com.example.data.DiscoveredRoom
 import com.example.data.FireMode
@@ -107,6 +108,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
     private var gyroAccumYaw = 0f
     private var gyroAccumPitch = 0f
     private var lastBlockedCoverMs = 0L
+    private var lastSensorUiEmitMs = 0L
+    @Volatile private var isBattleAds = false
 
     private val idCounter = AtomicLong(1L)
     private var lastShotMs = 0L
@@ -303,9 +306,28 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
     private fun startBallisticFxLoop() {
         fxLoopJob?.cancel()
         fxLoopJob = viewModelScope.launch {
-            val dtSec = 0.033f
             while (true) {
-                delay(33L)
+                val snap = _uiState.value
+                val hasActiveFx = snap.activeBullets.isNotEmpty() ||
+                    snap.activeImpacts.isNotEmpty() ||
+                    snap.floatingTexts.isNotEmpty() ||
+                    snap.heat > 0f ||
+                    snap.recoilKick > 0f ||
+                    snap.muzzleFlashAlpha > 0f ||
+                    snap.damageFlashAlpha > 0f ||
+                    snap.hitBeaconAlpha > 0f ||
+                    snap.hitMarkerAlpha > 0f ||
+                    snap.killFeed.isNotEmpty()
+
+                if (snap.screen != GameScreen.LAN_BATTLE && !hasActiveFx) {
+                    delay(160L)
+                    continue
+                }
+
+                val stepMs = if (snap.lowPowerMode) 55L else 33L
+                val dtSec = stepMs / 1000f
+                val decayScale = dtSec / 0.033f
+                delay(stepMs)
                 val now = System.currentTimeMillis()
                 var playExplosion = false
 
@@ -314,14 +336,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
                     val coolStep = blaster.coolRatePerSec * dtSec * (if (state.isOverheated) 1.35f else 1f)
                     val newHeat = (state.heat - coolStep).coerceAtLeast(0f)
                     val stillOverheated = state.isOverheated && newHeat > 0.08f
-                    val newRecoil = (state.recoilKick - 0.16f).coerceAtLeast(0f)
-                    val newMuzzle = (state.muzzleFlashAlpha - 0.34f).coerceAtLeast(0f)
-                    val newDamageFlash = (state.damageFlashAlpha - 0.055f).coerceAtLeast(0f)
-                    val newHitBeacon = (state.hitBeaconAlpha - 0.14f).coerceAtLeast(0f)
-                    val newHitMarker = (state.hitMarkerAlpha - 0.095f).coerceAtLeast(0f)
+                    val newRecoil = (state.recoilKick - 0.16f * decayScale).coerceAtLeast(0f)
+                    val newMuzzle = (state.muzzleFlashAlpha - 0.32f * decayScale).coerceAtLeast(0f)
+                    val newDamageFlash = (state.damageFlashAlpha - 0.055f * decayScale).coerceAtLeast(0f)
+                    val newHitBeacon = (state.hitBeaconAlpha - 0.14f * decayScale).coerceAtLeast(0f)
+                    val newHitMarker = (state.hitMarkerAlpha - 0.095f * decayScale).coerceAtLeast(0f)
 
                     // تحريك المقذوفات الفيزيائية وإنتاج آثار الارتطام
-                    val newImpacts = mutableListOf<ImpactEffect>()
+                    val newImpacts = ArrayList<ImpactEffect>(2)
                     val activeBullets = ArrayList<BulletProjectile>(state.activeBullets.size)
                     for (b in state.activeBullets) {
                         val nextP = b.progress + b.speedPerSec * dtSec
@@ -344,10 +366,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
                     }
 
                     val maxImpacts = if (state.lowPowerMode) 10 else 28
-                    val maxBullets = if (state.lowPowerMode) 18 else 42
+                    val maxBullets = if (state.lowPowerMode) 16 else 42
                     val maxTexts = if (state.lowPowerMode) 6 else 16
                     val keptImpacts = ((state.activeImpacts.filter {
-                        now - it.createdAtMs < if (it.isExplosion) 520L else 240L
+                        now - it.createdAtMs < if (it.isExplosion) 520L else 280L
                     }) + newImpacts).takeLast(maxImpacts)
                     val freshTexts = state.floatingTexts.filter { now - it.createdAtMs < 820L }.takeLast(maxTexts)
                     val freshFeed = state.killFeed.filter { now - it.timestampMs < 6000L }
@@ -389,6 +411,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
     // ========================== مستشعر الدوران الأفقي الحقيقي للغرفة ==========================
 
     private fun registerGyro() {
+        sensorManager?.unregisterListener(this)
         anchorRawYaw = null
         anchorRawPitch = null
         manualYawOffset = 0f
@@ -396,8 +419,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         gyroAccumYaw = 0f
         gyroAccumPitch = 0f
         lastGyroTimestampNs = 0L
-        if (_uiState.value.gyroAimEnabled && activeOrientationSensor != null) {
-            sensorManager?.registerListener(this, activeOrientationSensor, SensorManager.SENSOR_DELAY_GAME)
+        lastSensorUiEmitMs = 0L
+        val state = _uiState.value
+        if (state.gyroAimEnabled && activeOrientationSensor != null) {
+            val samplingDelay = if (state.lowPowerMode) SensorManager.SENSOR_DELAY_UI else SensorManager.SENSOR_DELAY_GAME
+            sensorManager?.registerListener(this, activeOrientationSensor, samplingDelay)
         }
     }
 
@@ -408,6 +434,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         manualYawOffset = 0f
         manualPitchOffset = 0f
         lastGyroTimestampNs = 0L
+        lastSensorUiEmitMs = 0L
         _uiState.update { it.copy(roomYaw = 0f, roomPitch = 0f, personSight = PersonSightResult()) }
     }
 
@@ -498,6 +525,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
             else -> return
         }
 
+        val minEmitIntervalMs = if (s.lowPowerMode) 48L else 22L
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastSensorUiEmitMs < minEmitIntervalMs) return
+        if (abs(newYaw - s.roomYaw) < 0.004f && abs(newPitch - s.roomPitch) < 0.004f) return
+        lastSensorUiEmitMs = nowMs
+
         _uiState.update { state ->
             state.copy(roomYaw = newYaw, roomPitch = newPitch)
         }
@@ -540,9 +573,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
+    fun openIdentityScanner() {
+        soundEngine.playUiClick()
+        _uiState.update { it.copy(showIdentityScanner = true) }
+    }
+
+    fun closeIdentityScanner() {
+        soundEngine.playUiClick()
+        _uiState.update { it.copy(showIdentityScanner = false) }
+    }
+
     /**
-     * اختبار النبضة التكتيكية لمعايرة رقم اللاعب ولونه ومستشعر الوميض/الصوت في الغرفة
-     * (بديل عملي وسريع عن وضع تصوير الملابس القديم).
+     * اختبار النبضة التكتيكية لمعايرة رقم اللاعب ولونه ومستشعر الوميض/الصوت في الغرفة.
      */
     fun triggerIdentityPulseTest() {
         val s = _uiState.value
@@ -557,8 +599,35 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
+    /**
+     * يحفظ بصمة الوجه والملابس للاعب (المُلتقطة من شاشة الكاميرا قبل بدء القيم) ويزامنها عبر الشبكة المحلية!
+     */
     fun captureOutfitSignature(explicitSig: String? = null) {
-        triggerIdentityPulseTest()
+        val sig = (explicitSig ?: _uiState.value.latestLiveOutfitSig).trim()
+        if (sig.isBlank()) {
+            openIdentityScanner()
+            return
+        }
+        val s = _uiState.value
+        val mySlot = s.localLanPlayer?.slotNumber ?: 1
+        soundEngine.playUiConfirm()
+        val updatedPlayers = s.lanPlayers.map { p ->
+            if (p.id == s.playerId) p.copy(outfitSigCompact = sig) else p
+        }
+        _uiState.update {
+            it.copy(
+                myOutfitSigCompact = sig,
+                outfitCaptured = true,
+                showIdentityScanner = false,
+                lanPlayers = updatedPlayers
+            )
+        }
+        if (s.isHosting) {
+            broadcastCurrentHostState(matchActive = s.screen == GameScreen.LAN_BATTLE)
+        } else if (s.isConnectedToHost) {
+            lanManager.sendOutfitSigToHost(sig)
+        }
+        showToast("تم حفظ بصمة الوجه والملابس للاعب #$mySlot ✓")
     }
 
     /**
@@ -750,6 +819,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
             blasterId = _uiState.value.selectedBlasterId,
             laserColorHex = _uiState.value.selectedBlaster.bulletColorHex,
             slotNumber = 1,
+            outfitSigCompact = _uiState.value.myOutfitSigCompact,
             trackingModeName = _uiState.value.trackingModeName
         )
 
@@ -1151,11 +1221,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         )
     }
 
+    fun setBattleAds(ads: Boolean) {
+        isBattleAds = ads
+    }
+
     /**
      * إطلاق النار في اللعب الجماعي: الرصاص يتجه للنقطة المركزية فقط ولا يُصيب الخصم
      * إلا إذا كانت النقطة المركزية موجّهة مباشرة نحو لونه أو علامته في الغرفة.
      */
-    fun fireLanWeapon() {
+    fun fireLanWeapon(isAds: Boolean = isBattleAds) {
         val state = _uiState.value
         if (state.screen != GameScreen.LAN_BATTLE || state.countdownValue > 0) return
         val local = state.localLanPlayer
@@ -1182,16 +1256,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
                 repeat(3) { idx ->
                     val s = _uiState.value
                     if (s.screen != GameScreen.LAN_BATTLE || s.ammoInMag <= 0 || s.isOverheated) return@launch
-                    executeSingleLanShot()
+                    executeSingleLanShot(isAds)
                     if (idx < 2) delay(75L)
                 }
             }
         } else {
-            executeSingleLanShot()
+            executeSingleLanShot(isAds)
         }
     }
 
-    private fun executeSingleLanShot() {
+    private fun executeSingleLanShot(isAds: Boolean = isBattleAds) {
         val state = _uiState.value
         val blaster = state.selectedBlaster
         val now = System.currentTimeMillis()
@@ -1219,21 +1293,38 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         val isHeadshot = sight.status == ReticleTargetStatus.HEAD_LOCKED && targetId != null
         val appliedDamage = if (isHeadshot) (blaster.damage * 1.35f).toInt() else blaster.damage
         val isRocket = blaster.fireMode == FireMode.ROCKET
+        val isSniperBeam = blaster.soundType == BlasterSoundType.SNIPER ||
+            blaster.id == "longbow" ||
+            blaster.id == "kestrel" ||
+            blaster.id == "volt"
+        val muzzleStartX = if (isAds) 0.50f else 0.58f
+        val muzzleStartY = if (isAds) 0.55f else 0.72f
 
         val projectiles = List(blaster.pelletCount) {
             val sx = (Random.nextFloat() * 2f - 1f) * blaster.spreadNorm
             val sy = (Random.nextFloat() * 2f - 1f) * blaster.spreadNorm
             BulletProjectile(
                 id = idCounter.incrementAndGet(),
-                startXNorm = 0.54f,
-                startYNorm = 0.80f,
+                startXNorm = muzzleStartX,
+                startYNorm = muzzleStartY,
                 targetXNorm = (RETICLE_CENTER_X + sx).coerceIn(0.05f, 0.95f),
                 targetYNorm = (RETICLE_CENTER_Y + sy).coerceIn(0.05f, 0.95f),
-                speedPerSec = if (isRocket) 2.2f else if (blaster.pelletCount > 1) 5.5f else 6.2f,
+                speedPerSec = when {
+                    isRocket -> 2.4f
+                    isSniperBeam -> 9.2f
+                    blaster.pelletCount > 1 -> 5.8f
+                    else -> 6.6f
+                },
                 isRocket = isRocket,
                 isPellet = blaster.pelletCount > 1,
+                isSniperBeam = isSniperBeam,
                 colorHex = if (blockedByCover) 0xFFFFB800 else blaster.bulletColorHex,
-                sizeDp = if (isRocket) 9f else if (blaster.pelletCount > 1) 3.8f else 4.8f,
+                sizeDp = when {
+                    isRocket -> 11f
+                    isSniperBeam -> 7.4f
+                    blaster.pelletCount > 1 -> 4.6f
+                    else -> 6.0f
+                },
                 didHit = targetId != null
             )
         }
@@ -1312,6 +1403,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
     }
 
     override fun onClientConnectedToHost(hostIp: String) {
+        val capturedSig = _uiState.value.myOutfitSigCompact
         _uiState.update {
             it.copy(
                 isConnectedToHost = true,
@@ -1319,6 +1411,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
                 hostIp = hostIp,
                 connectionStatusMessage = "متصل بالغرفة ($hostIp)"
             )
+        }
+        if (capturedSig.isNotBlank()) {
+            lanManager.sendOutfitSigToHost(capturedSig)
         }
         soundEngine.playUiClick()
     }
@@ -1553,7 +1648,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
             maxHp = s.matchConfig.maxHp,
             blasterId = blasterId,
             laserColorHex = laserColorHex,
-            slotNumber = nextSlot
+            slotNumber = nextSlot,
+            outfitSigCompact = previous?.outfitSigCompact ?: ""
         )
         _uiState.update { it.copy(lanPlayers = (existing + newPlayer).sortedBy { p -> p.slotNumber }) }
         updateBeacon(matchActive = s.screen == GameScreen.LAN_BATTLE)
@@ -2155,6 +2251,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
     fun toggleLowPowerMode(enabled: Boolean) {
         prefs.lowPowerMode = enabled
         _uiState.update { it.copy(lowPowerMode = enabled) }
+        if (_uiState.value.screen == GameScreen.LAN_BATTLE) {
+            registerGyro()
+        }
         soundEngine.playUiClick()
         showToast(if (enabled) "تم تفعيل وضع الأداء الخفيف للأجهزة الضعيفة" else "تم تفعيل الرسوم الكاملة")
     }

@@ -317,96 +317,206 @@ fun BallisticBattleOverlay(
         Canvas(modifier = Modifier.fillMaxSize()) {
             bullets.forEach { b ->
                 val p = b.progress.coerceIn(0f, 1f)
+                val startX = b.startXNorm * size.width
+                val startY = b.startYNorm * size.height
                 val headX = (b.startXNorm + (b.targetXNorm - b.startXNorm) * p) * size.width
                 val headY = (b.startYNorm + (b.targetYNorm - b.startYNorm) * p) * size.height
-                val tailP = (p - if (b.isRocket) 0.28f else if (b.isPellet) 0.16f else 0.22f).coerceAtLeast(0f)
+                val tailWindow = when {
+                    b.isRocket -> 0.36f
+                    b.isPellet -> 0.22f
+                    else -> 0.34f
+                }
+                val tailP = (p - tailWindow).coerceAtLeast(0f)
                 val tailX = (b.startXNorm + (b.targetXNorm - b.startXNorm) * tailP) * size.width
                 val tailY = (b.startYNorm + (b.targetYNorm - b.startYNorm) * tailP) * size.height
                 val tracerColor = Color(b.colorHex)
 
+                // وهج فوهة السلاح السريع لحظة خروج الطلقة
+                if (!b.isEnemy && p < 0.24f) {
+                    val flashFactor = (1f - p / 0.24f).coerceIn(0f, 1f)
+                    val flashR = (18.dp.toPx() + (1f - flashFactor) * 14.dp.toPx())
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.92f * flashFactor),
+                                tracerColor.copy(alpha = 0.72f * flashFactor),
+                                Color.Transparent
+                            ),
+                            center = Offset(startX, startY),
+                            radius = flashR
+                        ),
+                        radius = flashR,
+                        center = Offset(startX, startY)
+                    )
+                }
+
                 if (b.isEnemy) {
-                    val approachScale = (0.45f + p * 1.15f).coerceIn(0.45f, 1.65f)
+                    val approachScale = (0.48f + p * 1.25f).coerceIn(0.48f, 1.75f)
                     val orbR = (b.sizeDp.dp.toPx() * approachScale)
                     drawLine(
                         brush = Brush.linearGradient(
-                            colors = listOf(Color.Transparent, tracerColor.copy(alpha = 0.85f)),
+                            colors = listOf(Color.Transparent, tracerColor.copy(alpha = 0.55f), Color.White),
                             start = Offset(tailX, tailY),
                             end = Offset(headX, headY)
                         ),
                         start = Offset(tailX, tailY),
                         end = Offset(headX, headY),
-                        strokeWidth = orbR * 0.9f,
+                        strokeWidth = orbR * 1.15f,
                         cap = StrokeCap.Round
                     )
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(Color.White, tracerColor, tracerColor.copy(alpha = 0.2f), Color.Transparent),
+                            colors = listOf(Color.White, tracerColor, tracerColor.copy(alpha = 0.25f), Color.Transparent),
                             center = Offset(headX, headY),
-                            radius = orbR * 2.1f
+                            radius = orbR * 2.4f
                         ),
-                        radius = orbR * 2.1f,
+                        radius = orbR * 2.4f,
                         center = Offset(headX, headY)
                     )
-                    drawCircle(color = Color.White, radius = orbR * 0.5f, center = Offset(headX, headY))
-                } else if (b.isRocket) {
-                    drawLine(
-                        color = Color(0xFFD6D3D1).copy(alpha = 0.55f),
-                        start = Offset(tailX, tailY),
-                        end = Offset(headX, headY),
-                        strokeWidth = 14.dp.toPx() * (1.2f - p * 0.55f),
-                        cap = StrokeCap.Round
-                    )
-                    drawLine(
-                        color = Color(0xFFFF6B00),
-                        start = Offset((headX + tailX) * 0.5f, (headY + tailY) * 0.5f),
-                        end = Offset(headX, headY),
-                        strokeWidth = 7.dp.toPx() * (1.15f - p * 0.45f),
-                        cap = StrokeCap.Round
-                    )
-                    val rRadius = (7.dp.toPx() * (1.25f - p * 0.55f)).coerceAtLeast(3.dp.toPx())
-                    drawCircle(color = Color(0xFF27272A), radius = rRadius, center = Offset(headX, headY))
-                    drawCircle(color = Color(0xFFFFB703), radius = rRadius * 0.55f, center = Offset(headX, headY))
-                } else {
-                    val scaleByDepth = (1.15f - p * 0.55f).coerceIn(0.45f, 1.15f)
+                    drawCircle(color = Color.White, radius = orbR * 0.55f, center = Offset(headX, headY))
+                } else if (b.isSniperBeam) {
+                    val beamAlpha = (1f - p * 0.45f).coerceIn(0.35f, 1f)
+                    // هالة خارجية عريضة + غلاف لوني + نواة بيضاء فائقة الحدة
                     drawLine(
                         brush = Brush.linearGradient(
-                            colors = listOf(Color.Transparent, tracerColor.copy(alpha = 0.85f)),
+                            colors = listOf(tracerColor.copy(alpha = 0.16f), tracerColor.copy(alpha = 0.46f * beamAlpha)),
+                            start = Offset(startX, startY),
+                            end = Offset(headX, headY)
+                        ),
+                        start = Offset(startX, startY),
+                        end = Offset(headX, headY),
+                        strokeWidth = 16.dp.toPx() * beamAlpha,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        brush = Brush.linearGradient(
+                            colors = listOf(tracerColor.copy(alpha = 0.45f), tracerColor.copy(alpha = 0.95f)),
+                            start = Offset(startX, startY),
+                            end = Offset(headX, headY)
+                        ),
+                        start = Offset(startX, startY),
+                        end = Offset(headX, headY),
+                        strokeWidth = 6.5.dp.toPx() * beamAlpha,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = Color.White.copy(alpha = beamAlpha),
+                        start = Offset(startX, startY),
+                        end = Offset(headX, headY),
+                        strokeWidth = 2.2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.White, tracerColor.copy(alpha = 0.8f), Color.Transparent),
+                            center = Offset(headX, headY),
+                            radius = 16.dp.toPx()
+                        ),
+                        radius = 16.dp.toPx(),
+                        center = Offset(headX, headY)
+                    )
+                } else if (b.isRocket) {
+                    val depthScale = (1.22f - p * 0.50f).coerceIn(0.55f, 1.25f)
+                    // حلقات دخان متتابعة خلف الصاروخ
+                    for (puffIdx in 1..4) {
+                        val f = puffIdx / 4f
+                        val px = tailX + (headX - tailX) * f
+                        val py = tailY + (headY - tailY) * f
+                        val smokeR = (4.5f + (1f - f) * 7f).dp.toPx() * depthScale
+                        drawCircle(
+                            color = Color(0xFFE5E7EB).copy(alpha = (0.18f + f * 0.24f) * (1f - p * 0.3f)),
+                            radius = smokeR,
+                            center = Offset(px, py)
+                        )
+                    }
+                    // لهب المحرك متعدد الطبقات
+                    drawLine(
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color.Transparent, Color(0xFFFF6B00), Color(0xFFFFD166)),
+                            start = Offset((headX + tailX) * 0.5f, (headY + tailY) * 0.5f),
+                            end = Offset(headX, headY)
+                        ),
+                        start = Offset((headX + tailX) * 0.5f, (headY + tailY) * 0.5f),
+                        end = Offset(headX, headY),
+                        strokeWidth = 8.5.dp.toPx() * depthScale,
+                        cap = StrokeCap.Round
+                    )
+                    val rRadius = (7.2.dp.toPx() * depthScale).coerceAtLeast(3.2.dp.toPx())
+                    drawCircle(color = Color(0xFF27272A), radius = rRadius, center = Offset(headX, headY))
+                    drawCircle(color = Color(0xFFFFB703), radius = rRadius * 0.65f, center = Offset(headX, headY))
+                    drawCircle(color = Color.White, radius = rRadius * 0.28f, center = Offset(headX, headY))
+                } else {
+                    val scaleByDepth = (1.18f - p * 0.52f).coerceIn(0.45f, 1.18f)
+                    val baseW = (b.sizeDp.dp.toPx() * 0.78f * scaleByDepth)
+                    // 1) هالة بلازما خارجية متوهجة
+                    drawLine(
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color.Transparent, tracerColor.copy(alpha = 0.38f)),
                             start = Offset(tailX, tailY),
                             end = Offset(headX, headY)
                         ),
                         start = Offset(tailX, tailY),
                         end = Offset(headX, headY),
-                        strokeWidth = (b.sizeDp.dp.toPx() * 0.72f * scaleByDepth),
+                        strokeWidth = baseW * 2.0f,
                         cap = StrokeCap.Round
                     )
+                    // 2) مسار الطلقة الأساسي المشبع باللون
+                    drawLine(
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color.Transparent, tracerColor.copy(alpha = 0.92f)),
+                            start = Offset(tailX, tailY),
+                            end = Offset(headX, headY)
+                        ),
+                        start = Offset(tailX, tailY),
+                        end = Offset(headX, headY),
+                        strokeWidth = baseW,
+                        cap = StrokeCap.Round
+                    )
+                    // 3) نواة بيضاء فائقة السطوع داخل الشعاع
+                    drawLine(
+                        brush = Brush.linearGradient(
+                            colors = listOf(Color.Transparent, Color.White.copy(alpha = 0.95f)),
+                            start = Offset((headX + tailX) * 0.5f, (headY + tailY) * 0.5f),
+                            end = Offset(headX, headY)
+                        ),
+                        start = Offset((headX + tailX) * 0.5f, (headY + tailY) * 0.5f),
+                        end = Offset(headX, headY),
+                        strokeWidth = baseW * 0.38f,
+                        cap = StrokeCap.Round
+                    )
+                    // شرارتان خفيفتان خلف الذيل
                     drawCircle(
-                        color = tracerColor,
-                        radius = b.sizeDp.dp.toPx() * 0.65f * scaleByDepth,
-                        center = Offset(headX, headY)
+                        color = tracerColor.copy(alpha = 0.65f),
+                        radius = baseW * 0.28f,
+                        center = Offset(tailX + (headX - tailX) * 0.22f, tailY + (headY - tailY) * 0.22f)
                     )
                     drawCircle(
-                        color = Color.White,
-                        radius = b.sizeDp.dp.toPx() * 0.30f * scaleByDepth,
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.White, tracerColor, Color.Transparent),
+                            center = Offset(headX, headY),
+                            radius = baseW * 1.45f
+                        ),
+                        radius = baseW * 1.45f,
                         center = Offset(headX, headY)
                     )
                 }
             }
 
             impacts.forEach { imp ->
-                val maxAge = if (imp.isExplosion) 520f else 240f
+                val maxAge = if (imp.isExplosion) 540f else 280f
                 val age = ((now - imp.createdAtMs) / maxAge).coerceIn(0f, 1f)
                 val ix = imp.xNorm * size.width
                 val iy = imp.yNorm * size.height
                 val alpha = 1f - age
 
                 if (imp.isExplosion) {
-                    val blastR = (26.dp.toPx() + age * 78.dp.toPx())
+                    val blastR = (28.dp.toPx() + age * 88.dp.toPx())
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = alpha * 0.9f),
-                                Color(0xFFFFB703).copy(alpha = alpha * 0.75f),
-                                Color(0xFFFF4D00).copy(alpha = alpha * 0.45f),
+                                Color.White.copy(alpha = alpha * 0.95f),
+                                Color(0xFFFFB703).copy(alpha = alpha * 0.80f),
+                                Color(0xFFFF4D00).copy(alpha = alpha * 0.48f),
                                 Color.Transparent
                             ),
                             center = Offset(ix, iy),
@@ -415,34 +525,72 @@ fun BallisticBattleOverlay(
                         radius = blastR,
                         center = Offset(ix, iy)
                     )
+                    // موجتا صدمة متوسعتان
                     drawCircle(
-                        color = Color(0xFFFFD166).copy(alpha = alpha * 0.7f),
-                        radius = blastR * 0.85f,
+                        color = Color(0xFFFFD166).copy(alpha = alpha * 0.78f),
+                        radius = blastR * 0.92f,
                         center = Offset(ix, iy),
-                        style = Stroke(width = 4.dp.toPx() * (1f - age * 0.6f))
+                        style = Stroke(width = 4.2.dp.toPx() * (1f - age * 0.55f))
                     )
-                } else {
-                    val sparkColor = if (imp.isHitTarget) Color(0xFFFFD166) else BroadcastWhite
-                    val sparkDist = 8.dp.toPx() + age * 26.dp.toPx()
-                    for (k in 0 until 6) {
-                        val a = k * (Math.PI / 3.0) + imp.id * 0.3
-                        val ex = ix + cos(a).toFloat() * sparkDist
-                        val ey = iy + sin(a).toFloat() * sparkDist
+                    drawCircle(
+                        color = Color(0xFFFF6B00).copy(alpha = alpha * 0.55f),
+                        radius = blastR * 0.56f,
+                        center = Offset(ix, iy),
+                        style = Stroke(width = 2.6.dp.toPx() * (1f - age * 0.5f))
+                    )
+                    for (k in 0 until 12) {
+                        val a = k * (Math.PI / 6.0) + imp.id * 0.23
+                        val dist = blastR * (0.45f + 0.65f * age)
                         drawLine(
-                            color = sparkColor.copy(alpha = alpha),
-                            start = Offset(ix + cos(a).toFloat() * (sparkDist * 0.35f), iy + sin(a).toFloat() * (sparkDist * 0.35f)),
-                            end = Offset(ex, ey),
-                            strokeWidth = 2.6.dp.toPx(),
+                            color = Color(0xFFFFD166).copy(alpha = alpha * 0.9f),
+                            start = Offset(ix + cos(a).toFloat() * (dist * 0.4f), iy + sin(a).toFloat() * (dist * 0.4f)),
+                            end = Offset(ix + cos(a).toFloat() * dist, iy + sin(a).toFloat() * dist),
+                            strokeWidth = 2.8.dp.toPx(),
                             cap = StrokeCap.Round
                         )
                     }
-                    if (imp.isHitTarget) {
-                        drawCircle(
-                            color = Color.White.copy(alpha = alpha * 0.8f),
-                            radius = 9.dp.toPx() * (1f - age * 0.5f),
-                            center = Offset(ix, iy)
+                } else {
+                    val sparkColor = if (imp.isHitTarget) Color(0xFFFFD166) else Color(0xFF7DD3FC)
+                    val ringR = 5.dp.toPx() + age * (if (imp.isHitTarget) 28.dp.toPx() else 20.dp.toPx())
+                    // حلقة ارتطام متوسعة
+                    drawCircle(
+                        color = sparkColor.copy(alpha = alpha * 0.85f),
+                        radius = ringR,
+                        center = Offset(ix, iy),
+                        style = Stroke(width = (2.6.dp.toPx() * (1f - age * 0.6f)).coerceAtLeast(1f))
+                    )
+                    val sparkDist = 9.dp.toPx() + age * (if (imp.isHitTarget) 34.dp.toPx() else 25.dp.toPx())
+                    for (k in 0 until 8) {
+                        val a = k * (Math.PI / 4.0) + imp.id * 0.37
+                        val lenScale = if (k % 2 == 0) 1f else 0.72f
+                        val ex = ix + cos(a).toFloat() * sparkDist * lenScale
+                        val ey = iy + sin(a).toFloat() * sparkDist * lenScale
+                        val sx = ix + cos(a).toFloat() * (sparkDist * 0.28f)
+                        val sy = iy + sin(a).toFloat() * (sparkDist * 0.28f)
+                        drawLine(
+                            color = sparkColor.copy(alpha = alpha),
+                            start = Offset(sx, sy),
+                            end = Offset(ex, ey),
+                            strokeWidth = 3.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = Color.White.copy(alpha = alpha * 0.9f),
+                            start = Offset(sx, sy),
+                            end = Offset((sx + ex) * 0.5f, (sy + ey) * 0.5f),
+                            strokeWidth = 1.4.dp.toPx(),
+                            cap = StrokeCap.Round
                         )
                     }
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.White.copy(alpha = alpha), sparkColor.copy(alpha = alpha * 0.55f), Color.Transparent),
+                            center = Offset(ix, iy),
+                            radius = if (imp.isHitTarget) 15.dp.toPx() else 10.dp.toPx()
+                        ),
+                        radius = if (imp.isHitTarget) 15.dp.toPx() else 10.dp.toPx(),
+                        center = Offset(ix, iy)
+                    )
                 }
             }
 

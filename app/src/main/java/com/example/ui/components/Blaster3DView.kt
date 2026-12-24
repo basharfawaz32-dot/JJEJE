@@ -22,6 +22,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.BlasterCustomization
 import com.example.data.BlasterLoadoutItem
+import com.example.data.BlasterSoundType
+import com.example.data.FireMode
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -51,6 +53,7 @@ fun FirstPerson3DBlasterView(
     swayX: Float = 0f,
     swayY: Float = 0f,
     isReloading: Boolean = false,
+    lowPowerMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (isRobolectricEnvironment()) {
@@ -77,7 +80,8 @@ fun FirstPerson3DBlasterView(
                 recoilKick = recoilKick,
                 swayX = swayX,
                 swayY = swayY,
-                isReloading = isReloading
+                isReloading = isReloading,
+                lowPowerMode = lowPowerMode
             )
         },
         modifier = modifier.testTag("first_person_blaster")
@@ -93,6 +97,7 @@ fun Gunsmith3DPreview(
     customization: BlasterCustomization,
     autoSpin: Boolean = true,
     interactive: Boolean = true,
+    lowPowerMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (isRobolectricEnvironment()) {
@@ -124,7 +129,8 @@ fun Gunsmith3DPreview(
             controller.updatePreview(
                 blaster = weapon,
                 customization = customization,
-                autoSpin = autoSpin
+                autoSpin = autoSpin,
+                lowPowerMode = lowPowerMode
             )
         },
         modifier = modifier
@@ -138,6 +144,8 @@ private class TracerBolt(
     val startX: Float,
     val startY: Float,
     val colorArgb: Long,
+    val isRocket: Boolean = false,
+    val isSniper: Boolean = false,
     var ageSec: Float = 0f
 )
 
@@ -152,6 +160,7 @@ private class Blaster3DController(private val isPreviewMode: Boolean) {
     @Volatile var swayY: Float = 0f
     @Volatile var isReloading: Boolean = false
     @Volatile var autoSpin: Boolean = true
+    @Volatile var lowPowerMode: Boolean = false
 
     @Volatile private var previewYawOffset: Float = -0.65f
     @Volatile private var previewPitchOffset: Float = 0.08f
@@ -159,6 +168,7 @@ private class Blaster3DController(private val isPreviewMode: Boolean) {
 
     private var prevMuzzleAlpha = 0f
     private val tracers = mutableListOf<TracerBolt>()
+    private val tracersOut = ArrayList<TracerBolt>(12)
     private var rendererRef: BlasterGlThread? = null
 
     fun attachRenderer(thread: BlasterGlThread) {
@@ -174,11 +184,25 @@ private class Blaster3DController(private val isPreviewMode: Boolean) {
         recoilKick: Float,
         swayX: Float,
         swayY: Float,
-        isReloading: Boolean
+        isReloading: Boolean,
+        lowPowerMode: Boolean
     ) {
         if (muzzleFlashAlpha > 0.72f && prevMuzzleAlpha <= 0.65f) {
             synchronized(tracers) {
-                tracers.add(TracerBolt(zPos = -0.35f, startX = 0f, startY = if (isAds) -0.07f else -0.14f, colorArgb = blaster.bulletColorHex))
+                val startX = if (isAds) 0f else 0.048f
+                val startY = if (isAds) -0.055f else -0.115f
+                val isRocket = blaster.fireMode == FireMode.ROCKET
+                val isSniper = blaster.soundType == BlasterSoundType.SNIPER
+                tracers.add(
+                    TracerBolt(
+                        zPos = -0.46f,
+                        startX = startX,
+                        startY = startY,
+                        colorArgb = blaster.bulletColorHex,
+                        isRocket = isRocket,
+                        isSniper = isSniper
+                    )
+                )
                 if (tracers.size > 10) tracers.removeAt(0)
             }
         }
@@ -192,12 +216,19 @@ private class Blaster3DController(private val isPreviewMode: Boolean) {
         this.swayX = swayX
         this.swayY = swayY
         this.isReloading = isReloading
+        this.lowPowerMode = lowPowerMode
     }
 
-    fun updatePreview(blaster: BlasterLoadoutItem, customization: BlasterCustomization, autoSpin: Boolean) {
+    fun updatePreview(
+        blaster: BlasterLoadoutItem,
+        customization: BlasterCustomization,
+        autoSpin: Boolean,
+        lowPowerMode: Boolean
+    ) {
         this.blaster = blaster
         this.customization = customization
         this.autoSpin = autoSpin
+        this.lowPowerMode = lowPowerMode
     }
 
     fun addPreviewDrag(dx: Float, dy: Float) {
@@ -209,21 +240,30 @@ private class Blaster3DController(private val isPreviewMode: Boolean) {
     fun stepPreviewYaw(dtSec: Float): Pair<Float, Float> {
         val now = System.currentTimeMillis()
         if (autoSpin && now - lastDragMs > 1800L) {
-            previewYawOffset += dtSec * 0.68f
+            previewYawOffset += dtSec * (if (lowPowerMode) 0.45f else 0.68f)
         }
         return previewYawOffset to previewPitchOffset
     }
 
-    fun drainAndAdvanceTracers(dtSec: Float): List<TracerBolt> {
+    fun drainAndAdvanceTracers(dtSec: Float, outList: MutableList<TracerBolt>) {
+        outList.clear()
         synchronized(tracers) {
             val it = tracers.iterator()
             while (it.hasNext()) {
                 val t = it.next()
                 t.ageSec += dtSec
-                t.zPos -= dtSec * 52f
-                if (t.ageSec > 0.16f) it.remove()
+                val speed = when {
+                    t.isRocket -> 16f
+                    t.isSniper -> 48f
+                    else -> 32f
+                }
+                t.zPos -= dtSec * speed
+                if (t.ageSec > 0.22f) {
+                    it.remove()
+                } else {
+                    outList.add(t)
+                }
             }
-            return tracers.toList()
         }
     }
 
@@ -312,7 +352,8 @@ private class BlasterGlThread(
     private var uFlashIntensity = 0
 
     private val meshCache = HashMap<MeshGeometry3D, GlMeshHandle>()
-    private var tracerMesh: MeshGeometry3D? = null
+    private var tracerCoreMesh: MeshGeometry3D? = null
+    private var tracerGlowMesh: MeshGeometry3D? = null
 
     private var builtBlasterId = ""
     private var builtCustom = BlasterCustomization()
@@ -332,7 +373,20 @@ private class BlasterGlThread(
     private val viewMatrix = FloatArray(16)
     private val vpMatrix = FloatArray(16)
     private val mvpMatrix = FloatArray(16)
-    private val scratchMatrix = FloatArray(16)
+    private val rootMatrix = FloatArray(16)
+    private val localMatrix = FloatArray(16)
+    private val boltMatrix = FloatArray(16)
+    private val worldMatrixPool = Array(16) { FloatArray(16) }
+    private val transparentQueue = ArrayList<TransparentDraw3D>(16)
+    private val activeTracersScratch = ArrayList<TracerBolt>(12)
+    private val coreBoltMaterial = PbrMaterial3D(
+        colorArgb = 0xFFFFFFFFL,
+        emissionArgb = 0xFFFFFFFFL,
+        emissionIntensity = 1.0f,
+        alpha = 0.98f,
+        unlit = true,
+        additive = true
+    )
 
     fun onResize(w: Int, h: Int) {
         viewW = w
@@ -351,7 +405,7 @@ private class BlasterGlThread(
             var lastNs = System.nanoTime()
             while (running) {
                 val nowNs = System.nanoTime()
-                val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                val dt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.08f)
                 lastNs = nowNs
                 elapsedSec += dt
 
@@ -361,7 +415,12 @@ private class BlasterGlThread(
                 }
                 renderFrame(dt)
                 EGL14.eglSwapBuffers(eglDisplay, eglSurface)
-                sleep(14)
+                val sleepMs = when {
+                    controller.lowPowerMode && controller.isPreview() -> 55L
+                    controller.lowPowerMode -> 42L
+                    else -> 16L
+                }
+                sleep(sleepMs)
             }
         } catch (_: Throwable) {
         } finally {
@@ -425,7 +484,8 @@ private class BlasterGlThread(
         uFlashColor = GLES20.glGetUniformLocation(programId, "uFlashColor")
         uFlashIntensity = GLES20.glGetUniformLocation(programId, "uFlashIntensity")
 
-        tracerMesh = Blaster3DMeshes.createCylinder(0.008f, 0.008f, 0.34f, 8)
+        tracerCoreMesh = Blaster3DMeshes.createCylinder(0.0065f, 0.0065f, 0.56f, 8)
+        tracerGlowMesh = Blaster3DMeshes.createCylinder(0.017f, 0.017f, 0.64f, 8)
     }
 
     private fun rebuildRigIfNeeded() {
@@ -551,22 +611,22 @@ private class BlasterGlThread(
             activeRig.root.posZ + activeRig.muzzleNode.posZ
         )
         setColorUniform(uFlashColor, activeRig.beamHex)
-        GLES20.glUniform1f(uFlashIntensity, flashAlpha * 2.2f)
+        GLES20.glUniform1f(uFlashIntensity, flashAlpha * 3.1f)
 
-        val transparentQueue = ArrayList<TransparentDraw3D>()
-        val rootMat = FloatArray(16)
-        Matrix.setIdentityM(rootMat, 0)
+        transparentQueue.clear()
+        Matrix.setIdentityM(rootMatrix, 0)
 
-        // Pass 1: Opaque geometry
+        // Pass 1: Opaque geometry (zero per-frame heap allocation)
         GLES20.glDepthMask(true)
         GLES20.glDisable(GLES20.GL_BLEND)
-        drawNodeHierarchy(activeRig.root, rootMat, 1f, transparentQueue)
+        drawNodeHierarchy(activeRig.root, rootMatrix, 1f, 0)
 
         // Pass 2: Translucent glass & additive muzzle flashes / lasers
         if (transparentQueue.isNotEmpty()) {
             GLES20.glEnable(GLES20.GL_BLEND)
             GLES20.glDepthMask(false)
-            for (item in transparentQueue) {
+            for (i in 0 until transparentQueue.size) {
+                val item = transparentQueue[i]
                 val mat = item.node.material ?: continue
                 if (mat.additive) {
                     GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE)
@@ -579,28 +639,39 @@ private class BlasterGlThread(
             GLES20.glDisable(GLES20.GL_BLEND)
         }
 
-        // Pass 3: Flying 3D laser tracer bolts
+        // Pass 3: Dual-layer luminous 3D plasma/sniper/rocket tracer bolts
         if (!isPreview) {
-            val bolts = controller.drainAndAdvanceTracers(dt)
-            val tMesh = tracerMesh
-            if (bolts.isNotEmpty() && tMesh != null) {
+            controller.drainAndAdvanceTracers(dt, activeTracersScratch)
+            val coreMesh = tracerCoreMesh
+            val glowMesh = tracerGlowMesh
+            if (activeTracersScratch.isNotEmpty() && coreMesh != null && glowMesh != null) {
                 GLES20.glEnable(GLES20.GL_BLEND)
                 GLES20.glDepthMask(false)
                 GLES20.glBlendFunc(GLES20.GL_ONE, GLES20.GL_ONE)
-                val boltMat = FloatArray(16)
-                for (b in bolts) {
-                    Matrix.setIdentityM(boltMat, 0)
-                    Matrix.translateM(boltMat, 0, b.startX, b.startY, b.zPos)
-                    Matrix.rotateM(boltMat, 0, 90f, 1f, 0f, 0f)
-                    val pMat = PbrMaterial3D(
+                for (i in 0 until activeTracersScratch.size) {
+                    val b = activeTracersScratch[i]
+                    val fade = (1f - b.ageSec / 0.22f).coerceIn(0.15f, 1f)
+                    val lenScale = when {
+                        b.isSniper -> 2.4f
+                        b.isRocket -> 1.3f
+                        else -> 1.15f
+                    }
+                    val radScale = if (b.isRocket) 1.55f else if (b.isSniper) 1.3f else 1.0f
+                    Matrix.setIdentityM(boltMatrix, 0)
+                    Matrix.translateM(boltMatrix, 0, b.startX, b.startY, b.zPos)
+                    Matrix.rotateM(boltMatrix, 0, 90f, 1f, 0f, 0f)
+                    Matrix.scaleM(boltMatrix, 0, radScale, lenScale, radScale)
+
+                    val glowMat = PbrMaterial3D(
                         colorArgb = b.colorArgb,
-                        emissionArgb = 0xFFFFFFFFL,
-                        emissionIntensity = 1f,
-                        alpha = 0.95f,
+                        emissionArgb = b.colorArgb,
+                        emissionIntensity = 1.0f,
+                        alpha = 0.72f * fade,
                         unlit = true,
                         additive = true
                     )
-                    drawSingleMesh(tMesh, pMat, 1f, boltMat)
+                    drawSingleMesh(glowMesh, glowMat, 1f, boltMatrix)
+                    drawSingleMesh(coreMesh, coreBoltMaterial, fade, boltMatrix)
                 }
                 GLES20.glDepthMask(true)
                 GLES20.glDisable(GLES20.GL_BLEND)
@@ -612,36 +683,37 @@ private class BlasterGlThread(
         node: WeaponNode3D,
         parentMat: FloatArray,
         parentOpacity: Float,
-        transparentQueue: MutableList<TransparentDraw3D>
+        depth: Int
     ) {
         val effOpacity = (parentOpacity * node.opacity).coerceIn(0f, 1f)
         if (effOpacity <= 0.01f) return
 
-        val localMat = FloatArray(16)
-        Matrix.setIdentityM(localMat, 0)
-        Matrix.translateM(localMat, 0, node.posX, node.posY, node.posZ)
-        if (node.rotYRad != 0f) Matrix.rotateM(localMat, 0, node.rotYRad * RAD_TO_DEG, 0f, 1f, 0f)
-        if (node.rotXRad != 0f) Matrix.rotateM(localMat, 0, node.rotXRad * RAD_TO_DEG, 1f, 0f, 0f)
-        if (node.rotZRad != 0f) Matrix.rotateM(localMat, 0, node.rotZRad * RAD_TO_DEG, 0f, 0f, 1f)
+        Matrix.setIdentityM(localMatrix, 0)
+        Matrix.translateM(localMatrix, 0, node.posX, node.posY, node.posZ)
+        if (node.rotYRad != 0f) Matrix.rotateM(localMatrix, 0, node.rotYRad * RAD_TO_DEG, 0f, 1f, 0f)
+        if (node.rotXRad != 0f) Matrix.rotateM(localMatrix, 0, node.rotXRad * RAD_TO_DEG, 1f, 0f, 0f)
+        if (node.rotZRad != 0f) Matrix.rotateM(localMatrix, 0, node.rotZRad * RAD_TO_DEG, 0f, 0f, 1f)
         if (node.scaleX != 1f || node.scaleY != 1f || node.scaleZ != 1f) {
-            Matrix.scaleM(localMat, 0, node.scaleX, node.scaleY, node.scaleZ)
+            Matrix.scaleM(localMatrix, 0, node.scaleX, node.scaleY, node.scaleZ)
         }
 
-        val worldMat = FloatArray(16)
-        Matrix.multiplyMM(worldMat, 0, parentMat, 0, localMat, 0)
+        val worldMat = if (depth < worldMatrixPool.size) worldMatrixPool[depth] else FloatArray(16)
+        Matrix.multiplyMM(worldMat, 0, parentMat, 0, localMatrix, 0)
 
         val geo = node.geometry
         val mat = node.material
         if (geo != null && mat != null) {
             val totalAlpha = mat.alpha * effOpacity
             if (totalAlpha < 0.99f || mat.additive) {
-                transparentQueue.add(TransparentDraw3D(node, worldMat, effOpacity))
+                transparentQueue.add(TransparentDraw3D(node, worldMat.copyOf(), effOpacity))
             } else {
                 drawSingleMesh(geo, mat, effOpacity, worldMat)
             }
         }
-        for (ch in node.children) {
-            drawNodeHierarchy(ch, worldMat, effOpacity, transparentQueue)
+        val nextDepth = depth + 1
+        val children = node.children
+        for (i in 0 until children.size) {
+            drawNodeHierarchy(children[i], worldMat, effOpacity, nextDepth)
         }
     }
 

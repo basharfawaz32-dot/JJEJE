@@ -40,16 +40,26 @@ data class SpatialPose(
 )
 
 /**
- * بصمة لون ملابس اللاعب (مُضغوطة لـ 12 خانة HSV + تشبع + إضاءة ≈ 55 بايت فقط للشبكة المحلية).
+ * بصمة هجينة للاعب: ألوان الملابس (12 خانة HSV + تشبع + إضاءة) + بصمة الوجه/الرأس لتمييز اللاعبين بدقة عالية.
  */
 data class OutfitSignature(
     val hueBins: List<Float>,
     val avgSat: Float,
-    val avgVal: Float
+    val avgVal: Float,
+    val faceHue: Float = -1f,
+    val faceSat: Float = -1f,
+    val faceVal: Float = -1f
 ) {
+    val hasFaceZone: Boolean get() = faceVal >= 0f && faceSat >= 0f && faceHue >= 0f
+
     fun toCompactString(): String {
         val bins = hueBins.joinToString(",") { String.format(java.util.Locale.US, "%.3f", it) }
-        return "$bins|${String.format(java.util.Locale.US, "%.3f", avgSat)}|${String.format(java.util.Locale.US, "%.3f", avgVal)}"
+        val base = "$bins|${String.format(java.util.Locale.US, "%.3f", avgSat)}|${String.format(java.util.Locale.US, "%.3f", avgVal)}"
+        return if (hasFaceZone) {
+            "$base|${String.format(java.util.Locale.US, "%.1f", faceHue)}|${String.format(java.util.Locale.US, "%.3f", faceSat)}|${String.format(java.util.Locale.US, "%.3f", faceVal)}"
+        } else {
+            base
+        }
     }
 
     companion object {
@@ -59,13 +69,17 @@ data class OutfitSignature(
             if (raw.isBlank()) return null
             return try {
                 val parts = raw.split("|")
-                if (parts.size != 3) return null
+                if (parts.size != 3 && parts.size != 6) return null
                 val bins = parts[0].split(",").map { it.toFloat() }
                 if (bins.size != BIN_COUNT) return null
+                val hasFace = parts.size == 6
                 OutfitSignature(
                     hueBins = bins,
                     avgSat = parts[1].toFloat().coerceIn(0f, 1f),
-                    avgVal = parts[2].toFloat().coerceIn(0f, 1f)
+                    avgVal = parts[2].toFloat().coerceIn(0f, 1f),
+                    faceHue = if (hasFace) parts[3].toFloat().coerceIn(0f, 360f) else -1f,
+                    faceSat = if (hasFace) parts[4].toFloat().coerceIn(0f, 1f) else -1f,
+                    faceVal = if (hasFace) parts[5].toFloat().coerceIn(0f, 1f) else -1f
                 )
             } catch (_: Throwable) {
                 null
@@ -154,7 +168,7 @@ object HybridTrackingEngine {
     }
 
     /**
-     * حساب تشابه بصمة لون ملابس شخصين (Cosine Similarity + فرق التشبع والإضاءة).
+     * حساب تشابه بصمة لون ملابس شخصين وبصمة الوجه/الرأس (إن توفرت).
      */
     fun computeOutfitSimilarity(a: OutfitSignature, b: OutfitSignature): Float {
         if (a.hueBins.size != b.hueBins.size || a.hueBins.isEmpty()) return 0f
@@ -177,11 +191,23 @@ object HybridTrackingEngine {
 
         // إذا كانت الملابس محايدة (أبيض/أسود/رمادي بتشبع منخفض) نعتمد أساساً على درجة الإضاءة لتمييز الأسود عن الأبيض بدقة
         val lowSatMode = (a.avgSat < 0.22f && b.avgSat < 0.22f)
-        return if (lowSatMode) {
+        val outfitSim = if (lowSatMode) {
             (valSim * 0.90f + satSim * 0.10f).coerceIn(0f, 1f)
         } else {
             (histSim * 0.64f + satSim * 0.18f + valSim * 0.18f).coerceIn(0f, 1f)
         }
+
+        if (a.hasFaceZone && b.hasFaceZone) {
+            val fValSim = (1f - abs(a.faceVal - b.faceVal) * 1.35f).coerceIn(0f, 1f)
+            val fSatSim = (1f - abs(a.faceSat - b.faceSat) * 1.45f).coerceIn(0f, 1f)
+            val rawHueDiff = abs(a.faceHue - b.faceHue)
+            val hueDist = minOf(rawHueDiff, 360f - rawHueDiff) / 180f
+            val fHueSim = (1f - hueDist * 1.6f).coerceIn(0f, 1f)
+            val faceSim = (fValSim * 0.45f + fSatSim * 0.25f + fHueSim * 0.30f).coerceIn(0f, 1f)
+            return (outfitSim * 0.68f + faceSim * 0.32f).coerceIn(0f, 1f)
+        }
+
+        return outfitSim
     }
 
     /**
@@ -306,10 +332,45 @@ object HybridTrackingEngine {
         return closestHit ?: ArRayHitResult()
     }
 
+    data class NormalizedRegion(
+        val left: Float,
+        val top: Float,
+        val right: Float,
+        val bottom: Float
+    )
+
     /**
-     * يستخرج بصمة HSV للملابس (12 خانة لونية) من منتصف إطار الكاميرا مباشرة.
+     * يحول بصمة الملابس إلى لون تقريبي واضح لعرض معاينة لونية فورية للاعب قبل البدء.
      */
-    fun extractOutfitSignatureFromYuv(image: ImageProxy): OutfitSignature? {
+    fun dominantPreviewColorArgb(sig: OutfitSignature): Long {
+        if (sig.avgSat < 0.16f) {
+            val v = (sig.avgVal * 255f).toInt().coerceIn(28, 240)
+            return (0xFFL shl 24) or (v.toLong() shl 16) or (v.toLong() shl 8) or v.toLong()
+        }
+        var maxIdx = 0
+        var maxVal = -1f
+        for (i in sig.hueBins.indices) {
+            if (sig.hueBins[i] > maxVal) {
+                maxVal = sig.hueBins[i]
+                maxIdx = i
+            }
+        }
+        val hueDeg = maxIdx * 30f + 15f
+        val rgb = android.graphics.Color.HSVToColor(
+            floatArrayOf(hueDeg, sig.avgSat.coerceIn(0.25f, 1f), sig.avgVal.coerceIn(0.30f, 1f))
+        )
+        return rgb.toLong() and 0xFFFFFFFFL
+    }
+
+    /**
+     * يستخرج بصمة هجينة (الوجه/الرأس + الملابس) من إطار الكاميرا بمراعاة دوران المستشعر.
+     */
+    fun extractFaceAndOutfitSignatureFromYuv(
+        image: ImageProxy,
+        headRegion: NormalizedRegion? = null,
+        torsoRegion: NormalizedRegion? = null,
+        sampleStep: Int = 6
+    ): OutfitSignature? {
         return try {
             val yPlane = image.planes[0]
             val uPlane = image.planes.getOrNull(1) ?: return null
@@ -318,26 +379,40 @@ object HybridTrackingEngine {
             val h = image.height
             if (w < 24 || h < 24) return null
 
+            val rotDeg = image.imageInfo.rotationDegrees
             val yBuf = yPlane.buffer
             val uBuf = uPlane.buffer
             val vBuf = vPlane.buffer
+            val yLimit = yBuf.limit()
+            val uLimit = uBuf.limit()
+            val vLimit = vBuf.limit()
+
+            val effectiveTorso = torsoRegion ?: NormalizedRegion(0.32f, 0.46f, 0.68f, 0.80f)
+            val effectiveHead = headRegion ?: NormalizedRegion(0.38f, 0.16f, 0.62f, 0.42f)
 
             val bins = FloatArray(OutfitSignature.BIN_COUNT)
             var satSum = 0f
             var valSum = 0f
-            var samples = 0
+            var torsoSamples = 0
 
-            val startX = (w * 0.38f).toInt()
-            val endX = (w * 0.62f).toInt()
-            val startY = (h * 0.36f).toInt()
-            val endY = (h * 0.64f).toInt()
+            val nxMinT = effectiveTorso.left.coerceIn(0.02f, 0.96f)
+            val nxMaxT = effectiveTorso.right.coerceIn(nxMinT + 0.04f, 0.98f)
+            val nyMinT = effectiveTorso.top.coerceIn(0.02f, 0.96f)
+            val nyMaxT = effectiveTorso.bottom.coerceIn(nyMinT + 0.04f, 0.98f)
 
-            for (y in startY until endY step 4) {
-                for (x in startX until endX step 4) {
-                    val yIdx = y * yPlane.rowStride + x * yPlane.pixelStride
-                    val uIdx = (y / 2) * uPlane.rowStride + (x / 2) * uPlane.pixelStride
-                    val vIdx = (y / 2) * vPlane.rowStride + (x / 2) * vPlane.pixelStride
-                    if (yIdx >= yBuf.limit() || uIdx >= uBuf.limit() || vIdx >= vBuf.limit()) continue
+            val gridN = (if (sampleStep >= 8) 6 else 9)
+            val stepX = (nxMaxT - nxMinT) / gridN
+            val stepY = (nyMaxT - nyMinT) / gridN
+
+            for (iy in 0 until gridN) {
+                val ny = nyMinT + (iy + 0.5f) * stepY
+                for (ix in 0 until gridN) {
+                    val nx = nxMinT + (ix + 0.5f) * stepX
+                    val (bx, by) = mapNormalizedToBuffer(nx, ny, rotDeg, w, h)
+                    val yIdx = by * yPlane.rowStride + bx * yPlane.pixelStride
+                    val uIdx = (by / 2) * uPlane.rowStride + (bx / 2) * uPlane.pixelStride
+                    val vIdx = (by / 2) * vPlane.rowStride + (bx / 2) * vPlane.pixelStride
+                    if (yIdx < 0 || uIdx < 0 || vIdx < 0 || yIdx >= yLimit || uIdx >= uLimit || vIdx >= vLimit) continue
 
                     val yy = (yBuf.get(yIdx).toInt() and 0xFF).toFloat()
                     val uu = (uBuf.get(uIdx).toInt() and 0xFF) - 128f
@@ -362,20 +437,117 @@ object HybridTrackingEngine {
                     bins[binIdx] += (0.25f + sat * 0.75f)
                     satSum += sat
                     valSum += maxC
-                    samples++
+                    torsoSamples++
                 }
             }
 
-            if (samples == 0) return null
+            if (torsoSamples == 0) return null
             val binTotal = bins.sum().coerceAtLeast(1e-4f)
+
+            // أخذ عينات منطقة الوجه / الرأس (متوسط دائري لزاوية اللون + التشبع والإضاءة)
+            var faceSinSum = 0f
+            var faceCosSum = 0f
+            var faceSatSum = 0f
+            var faceValSum = 0f
+            var faceSamples = 0
+            val nxMinH = effectiveHead.left.coerceIn(0.02f, 0.96f)
+            val nxMaxH = effectiveHead.right.coerceIn(nxMinH + 0.04f, 0.98f)
+            val nyMinH = effectiveHead.top.coerceIn(0.02f, 0.96f)
+            val nyMaxH = effectiveHead.bottom.coerceIn(nyMinH + 0.04f, 0.98f)
+            val hGrid = 5
+            val hStepX = (nxMaxH - nxMinH) / hGrid
+            val hStepY = (nyMaxH - nyMinH) / hGrid
+            for (iy in 0 until hGrid) {
+                val ny = nyMinH + (iy + 0.5f) * hStepY
+                for (ix in 0 until hGrid) {
+                    val nx = nxMinH + (ix + 0.5f) * hStepX
+                    val (bx, by) = mapNormalizedToBuffer(nx, ny, rotDeg, w, h)
+                    val yIdx = by * yPlane.rowStride + bx * yPlane.pixelStride
+                    val uIdx = (by / 2) * uPlane.rowStride + (bx / 2) * uPlane.pixelStride
+                    val vIdx = (by / 2) * vPlane.rowStride + (bx / 2) * vPlane.pixelStride
+                    if (yIdx < 0 || uIdx < 0 || vIdx < 0 || yIdx >= yLimit || uIdx >= uLimit || vIdx >= vLimit) continue
+
+                    val yy = (yBuf.get(yIdx).toInt() and 0xFF).toFloat()
+                    val uu = (uBuf.get(uIdx).toInt() and 0xFF) - 128f
+                    val vv = (vBuf.get(vIdx).toInt() and 0xFF) - 128f
+
+                    val r = (yy + 1.402f * vv).coerceIn(0f, 255f) / 255f
+                    val g = (yy - 0.344f * uu - 0.714f * vv).coerceIn(0f, 255f) / 255f
+                    val b = (yy + 1.772f * uu).coerceIn(0f, 255f) / 255f
+
+                    val maxC = maxOf(r, g, b)
+                    val minC = minOf(r, g, b)
+                    val delta = maxC - minC
+                    val sat = if (maxC > 1e-4f) delta / maxC else 0f
+                    val hue = when {
+                        delta < 1e-4f -> 0f
+                        maxC == r -> 60f * (((g - b) / delta) % 6f)
+                        maxC == g -> 60f * (((b - r) / delta) + 2f)
+                        else -> 60f * (((r - g) / delta) + 4f)
+                    }.let { if (it < 0f) it + 360f else it }
+
+                    val rad = Math.toRadians(hue.toDouble())
+                    faceCosSum += cos(rad).toFloat()
+                    faceSinSum += sin(rad).toFloat()
+                    faceSatSum += sat
+                    faceValSum += maxC
+                    faceSamples++
+                }
+            }
+
+            val avgFaceHue = if (faceSamples > 0) {
+                val deg = Math.toDegrees(kotlin.math.atan2(faceSinSum.toDouble(), faceCosSum.toDouble())).toFloat()
+                if (deg < 0f) deg + 360f else deg
+            } else -1f
+
             OutfitSignature(
                 hueBins = bins.map { it / binTotal },
-                avgSat = (satSum / samples).coerceIn(0f, 1f),
-                avgVal = (valSum / samples).coerceIn(0f, 1f)
+                avgSat = (satSum / torsoSamples).coerceIn(0f, 1f),
+                avgVal = (valSum / torsoSamples).coerceIn(0f, 1f),
+                faceHue = avgFaceHue,
+                faceSat = if (faceSamples > 0) (faceSatSum / faceSamples).coerceIn(0f, 1f) else -1f,
+                faceVal = if (faceSamples > 0) (faceValSum / faceSamples).coerceIn(0f, 1f) else -1f
             )
         } catch (_: Throwable) {
             null
         }
+    }
+
+    private fun mapNormalizedToBuffer(
+        nx: Float,
+        ny: Float,
+        rotDeg: Int,
+        bufW: Int,
+        bufH: Int
+    ): Pair<Int, Int> {
+        val (bxNorm, byNorm) = when (((rotDeg % 360) + 360) % 360) {
+            90 -> ny to (1f - nx)
+            180 -> (1f - nx) to (1f - ny)
+            270 -> (1f - ny) to nx
+            else -> nx to ny
+        }
+        val x = (bxNorm * bufW).toInt().coerceIn(0, (bufW - 1).coerceAtLeast(0))
+        val y = (byNorm * bufH).toInt().coerceIn(0, (bufH - 1).coerceAtLeast(0))
+        return x to y
+    }
+
+    /**
+     * يستخرج بصمة HSV للوجه والملابس مباشرة من إطار الكاميرا (متوافق مع النداءات السابقة).
+     */
+    fun extractOutfitSignatureFromYuv(image: ImageProxy): OutfitSignature? {
+        return extractFaceAndOutfitSignatureFromYuv(image = image)
+    }
+
+    /**
+     * يستخرج بصمة التعريف من شاشة التصوير المسبقة قبل بدء الجولة (إطار الوجه العلوي + إطار الملابس السفلي).
+     */
+    fun extractSelfieCaptureSignature(image: ImageProxy): OutfitSignature? {
+        return extractFaceAndOutfitSignatureFromYuv(
+            image = image,
+            headRegion = NormalizedRegion(0.36f, 0.14f, 0.64f, 0.44f),
+            torsoRegion = NormalizedRegion(0.28f, 0.50f, 0.72f, 0.88f),
+            sampleStep = 5
+        )
     }
 }
 

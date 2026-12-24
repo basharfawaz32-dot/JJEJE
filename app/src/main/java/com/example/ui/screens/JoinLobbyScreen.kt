@@ -32,12 +32,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
-import androidx.compose.material.icons.filled.WifiTethering
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -93,13 +93,18 @@ fun JoinLobbyScreen(
     BackHandler { onLeave() }
     var manualIp by remember { mutableStateOf("192.168.") }
 
-    val inf = rememberInfiniteTransition(label = "radar")
-    val radarScale by inf.animateFloat(
-        initialValue = 0.9f,
-        targetValue = 1.14f,
-        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
-        label = "radarScale"
-    )
+    val radarScale = if (state.isConnectedToHost || state.lowPowerMode) {
+        1f
+    } else {
+        val inf = rememberInfiniteTransition(label = "radar")
+        val animatedRadar by inf.animateFloat(
+            initialValue = 0.9f,
+            targetValue = 1.14f,
+            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse),
+            label = "radarScale"
+        )
+        animatedRadar
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isTablet = isTabletLayout(maxWidth, maxHeight)
@@ -156,6 +161,7 @@ fun JoinLobbyScreen(
                                 )
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val hasCapturedSignature = state.localLanPlayer?.outfitSigCompact?.isNotBlank() == true || state.outfitCaptured
                                 Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -163,8 +169,8 @@ fun JoinLobbyScreen(
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable(onClick = onCaptureOutfit)
                                         .testTag("pulse_test_button"),
-                                    color = if (state.pulseTestActive) CyberGreen.copy(alpha = 0.24f) else SurfaceElevated.copy(alpha = 0.90f),
-                                    border = BorderStroke(1.2.dp, if (state.pulseTestActive) CyberGreen else CyberAmber.copy(alpha = 0.72f)),
+                                    color = if (hasCapturedSignature) CyberGreen.copy(alpha = 0.24f) else SurfaceElevated.copy(alpha = 0.90f),
+                                    border = BorderStroke(1.2.dp, if (hasCapturedSignature) CyberGreen else CyberAmber.copy(alpha = 0.72f)),
                                     shape = RoundedCornerShape(12.dp)
                                 ) {
                                     Row(
@@ -173,17 +179,17 @@ fun JoinLobbyScreen(
                                         horizontalArrangement = Arrangement.Center
                                     ) {
                                         Icon(
-                                            imageVector = if (state.pulseTestActive) Icons.Default.WifiTethering else Icons.Default.Bolt,
-                                            contentDescription = "اختبار النبضة التكتيكية",
-                                            tint = if (state.pulseTestActive) CyberGreen else CyberAmber,
+                                            imageVector = if (hasCapturedSignature) Icons.Default.CheckCircle else Icons.Default.CameraAlt,
+                                            contentDescription = "تصوير الوجه والملابس للتعرّف",
+                                            tint = if (hasCapturedSignature) CyberGreen else CyberAmber,
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = if (state.pulseTestActive) "جاري بث النبضة التكتيكية..." else "اختبار النبضة التكتيكية",
+                                            text = if (hasCapturedSignature) "تم تصوير الوجه والملابس ✓ (إعادة التصوير)" else "تصوير الوجه والملابس للتعرّف",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = if (state.pulseTestActive) CyberGreen else CyberAmber
+                                            color = if (hasCapturedSignature) CyberGreen else CyberAmber
                                         )
                                     }
                                 }

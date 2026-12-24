@@ -183,8 +183,9 @@ fun GunsmithScreen(
                             Gunsmith3DPreview(
                                 weapon = effective,
                                 customization = state.customization,
-                                autoSpin = true,
+                                autoSpin = !state.lowPowerMode,
                                 interactive = true,
+                                lowPowerMode = state.lowPowerMode,
                                 modifier = Modifier.fillMaxSize()
                             )
                             Text(
