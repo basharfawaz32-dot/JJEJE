@@ -1624,6 +1624,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         broadcastCurrentHostState(matchActive = _uiState.value.screen == GameScreen.LAN_BATTLE)
     }
 
+    override fun onHostIpUpdated(ip: String) {
+        if (ip.isNotBlank() && _uiState.value.isHosting) {
+            _uiState.update { it.copy(hostIp = ip) }
+        }
+    }
+
     // ========================== اختيار السلاح والتجهيزات ==========================
 
     fun selectBlaster(blasterId: String) {

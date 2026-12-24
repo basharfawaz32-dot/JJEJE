@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -53,9 +52,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -117,7 +114,6 @@ fun LanBattleScreen(
     val local = state.localLanPlayer
     val now = System.currentTimeMillis()
     val equipped = state.selectedBlaster
-    val recoilOffsetY by animateDpAsState(targetValue = (state.recoilKick * 22f).dp, label = "lan_recoil")
     val sight = state.personSight
     val isHeadshotLock = sight.status == ReticleTargetStatus.HEAD_LOCKED
     val isBodyLock = sight.status == ReticleTargetStatus.BODY_LOCKED
@@ -151,8 +147,6 @@ fun LanBattleScreen(
         val screenW = maxWidth
         val screenH = maxHeight
         val isTablet = isTabletLayout(screenW, screenH)
-        val weaponW = (screenW * if (isTablet) 0.30f else 0.27f).coerceIn(185.dp, 360.dp)
-        val weaponH = (screenH * if (isTablet) 0.24f else 0.26f).coerceIn(86.dp, 165.dp)
         val fireSize = if (isTablet) 108.dp else 88.dp
         val reloadSize = if (isTablet) 58.dp else 50.dp
 
@@ -237,14 +231,6 @@ fun LanBattleScreen(
             floatingTexts = state.floatingTexts
         )
 
-        val weaponCenterX by animateDpAsState(
-            targetValue = if (isAds) 0.dp else (-weaponW * 0.14f),
-            label = "lan_weapon_x"
-        )
-        val weaponY by animateDpAsState(
-            targetValue = (if (isAds) (-24).dp else 10.dp) + recoilOffsetY,
-            label = "lan_weapon_y"
-        )
         BlasterWeaponView(
             weapon = equipped,
             muzzleFlashAlpha = state.muzzleFlashAlpha,
@@ -256,12 +242,8 @@ fun LanBattleScreen(
             recoilKick = state.recoilKick,
             swayX = (state.roomYaw * 0.04f).coerceIn(-0.08f, 0.08f),
             swayY = (state.roomPitch * 0.04f).coerceIn(-0.08f, 0.08f),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .offset(x = weaponCenterX, y = weaponY)
-                .width(weaponW * (if (isAds) 1.32f else 1.18f))
-                .height(weaponH * (if (isAds) 1.56f else 1.36f))
-                .alpha(0.96f)
+            isReloading = state.isReloading,
+            modifier = Modifier.fillMaxSize()
         )
 
         // الشريط العلوي

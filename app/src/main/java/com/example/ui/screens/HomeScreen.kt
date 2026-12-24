@@ -76,11 +76,11 @@ import com.example.R
 import com.example.data.GameScreen
 import com.example.data.GameUiState
 import com.example.ui.components.APP_BRAND_NAME_AR
-import com.example.ui.components.BlasterStudioImage
 import com.example.ui.components.BroadcastTagPill
 import com.example.ui.components.ChamferedRectShape
 import com.example.ui.components.DeveloperCreditBadge
 import com.example.ui.components.GoogleLogoIcon
+import com.example.ui.components.Gunsmith3DPreview
 import com.example.ui.components.LaserPulseLogo
 import com.example.ui.components.SlantedPlateShape
 import com.example.ui.components.hardBroadcastShadow
@@ -505,10 +505,11 @@ fun HomeScreen(
                             .tacticalCornerTicks(equipped.rarity.color, tickLength = 16.dp, strokeWidth = 3.dp, alpha = 0.9f),
                         contentAlignment = Alignment.Center
                     ) {
-                        BlasterStudioImage(
-                            blaster = equipped,
-                            fillBackground = false,
-                            padding = if (isTablet) 24.dp else 12.dp,
+                        Gunsmith3DPreview(
+                            weapon = equipped,
+                            customization = state.customization,
+                            autoSpin = true,
+                            interactive = false,
                             modifier = Modifier.fillMaxSize()
                         )
                         // شارة الندرة والفئة أعلى المنصة (نص داكن ثابت فوق خلفية السلاح الفاتحة)

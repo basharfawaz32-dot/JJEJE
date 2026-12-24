@@ -1250,4 +1250,207 @@ class LightWarsFullFeatureTest {
         composeTestRule.mainClock.advanceTimeByFrame()
         composeTestRule.onNodeWithTag("first_person_blaster").assertIsDisplayed()
     }
+
+    @Test
+    fun v4_1_0_blaster3d_meshes_build_all_23_weapons_hands_and_attachments() {
+        val baseCustom = BlasterCustomization()
+        LightWarsCatalog.blasters.forEach { blaster ->
+            val previewRig = com.example.ui.components.Blaster3DMeshes.buildWeapon(
+                blaster = blaster,
+                customization = baseCustom,
+                forPreview = true,
+                showHands = false
+            )
+            val meshCount = previewRig.root.countMeshNodes()
+            assertTrue("سلاح ${blaster.id} يجب أن يحتوي مجسمات 3D مكتملة ($meshCount)", meshCount > 15)
+            assertEquals(0, previewRig.handsRoot.children.size)
+
+            val fpRig = com.example.ui.components.Blaster3DMeshes.buildWeapon(
+                blaster = blaster,
+                customization = baseCustom,
+                forPreview = false,
+                showHands = true
+            )
+            assertTrue("وضع المعركة للسلاح ${blaster.id} يجب أن يبني الأيدي القتالية", fpRig.handsRoot.children.isNotEmpty())
+            assertTrue(fpRig.root.countMeshNodes() > meshCount)
+        }
+
+        val viper = LightWarsCatalog.blasterById("viper")
+        val bareRig = com.example.ui.components.Blaster3DMeshes.buildWeapon(
+            blaster = viper,
+            customization = BlasterCustomization(
+                opticId = "optic_iron",
+                emitterId = "emit_std",
+                gripId = "grip_std",
+                laserId = "laser_off",
+                charmId = "charm_none"
+            ),
+            forPreview = true,
+            showHands = false
+        )
+        val moddedRig = com.example.ui.components.Blaster3DMeshes.buildWeapon(
+            blaster = viper,
+            customization = BlasterCustomization(
+                finishId = "finish_gold",
+                opticId = "optic_holo",
+                emitterId = "emit_suppress",
+                gripId = "grip_angled",
+                cellId = "cell_overdrive",
+                laserId = "laser_dual",
+                charmId = "charm_crown"
+            ),
+            forPreview = true,
+            showHands = false
+        )
+        assertTrue(
+            "إضافات ورشة التعديل يجب أن تضيف قطعاً ثلاثية الأبعاد للمجسم",
+            moddedRig.root.countMeshNodes() > bareRig.root.countMeshNodes()
+        )
+    }
+
+    @Test
+    fun v4_1_0_lan_android_to_android_host_only_lobby_handshake_succeeds() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val hostScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+        val clientScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+        val hostJoinedLatch = java.util.concurrent.CountDownLatch(1)
+        val clientConnectedLatch = java.util.concurrent.CountDownLatch(1)
+        var joinedClientName: String? = null
+        var clientFailureReason: String? = null
+        var clientDisconnectedPrematurely = false
+
+        lateinit var hostManager: LanNetworkManager
+        lateinit var clientManager: LanNetworkManager
+
+        hostManager = LanNetworkManager(
+            context = context,
+            scope = hostScope,
+            listener = object : LanNetworkManager.Listener {
+                override fun onRoomsUpdated(rooms: List<com.example.data.DiscoveredRoom>) {}
+                override fun onClientConnectedToHost(hostIp: String) {}
+                override fun onClientConnectionFailed(reasonAr: String) {}
+                override fun onClientDisconnected() {}
+                override fun onServerStateReceived(
+                    players: List<PlayerState>,
+                    config: MatchConfig,
+                    timeRemainingSec: Int,
+                    matchActive: Boolean,
+                    roomCode: String,
+                    hostName: String
+                ) {}
+                override fun onCombatEventReceived(event: org.json.JSONObject) {}
+                override fun onMatchStartedFromHost(countdownSec: Int) {}
+                override fun onMatchEndedFromHost(winnerLabelAr: String) {}
+                override fun onHostReceiveClientJoin(
+                    clientId: String,
+                    name: String,
+                    rank: Int,
+                    blasterId: String,
+                    laserColorHex: Long
+                ) {
+                    joinedClientName = name
+                    hostJoinedLatch.countDown()
+                }
+                override fun onHostReceiveClientLeave(clientId: String) {}
+                override fun onHostReceiveClientShot(
+                    shooterId: String,
+                    targetId: String?,
+                    damage: Int,
+                    colorHex: Long,
+                    coverClear: Boolean,
+                    sightLocked: Boolean,
+                    visibilityScore: Float
+                ) {}
+                override fun onHostReceiveClientPowerUp(senderId: String, powerUp: PowerUpType) {}
+                override fun onHostReceiveClientTeamToggle(clientId: String) {}
+                override fun onHostReceiveClientLoadoutUpdate(clientId: String, blasterId: String, laserColorHex: Long) {}
+            }
+        )
+
+        clientManager = LanNetworkManager(
+            context = context,
+            scope = clientScope,
+            listener = object : LanNetworkManager.Listener {
+                override fun onRoomsUpdated(rooms: List<com.example.data.DiscoveredRoom>) {}
+                override fun onClientConnectedToHost(hostIp: String) {
+                    clientConnectedLatch.countDown()
+                }
+                override fun onClientConnectionFailed(reasonAr: String) {
+                    clientFailureReason = reasonAr
+                }
+                override fun onClientDisconnected() {
+                    clientDisconnectedPrematurely = true
+                }
+                override fun onServerStateReceived(
+                    players: List<PlayerState>,
+                    config: MatchConfig,
+                    timeRemainingSec: Int,
+                    matchActive: Boolean,
+                    roomCode: String,
+                    hostName: String
+                ) {}
+                override fun onCombatEventReceived(event: org.json.JSONObject) {}
+                override fun onMatchStartedFromHost(countdownSec: Int) {}
+                override fun onMatchEndedFromHost(winnerLabelAr: String) {}
+                override fun onHostReceiveClientJoin(clientId: String, name: String, rank: Int, blasterId: String, laserColorHex: Long) {}
+                override fun onHostReceiveClientLeave(clientId: String) {}
+                override fun onHostReceiveClientShot(
+                    shooterId: String,
+                    targetId: String?,
+                    damage: Int,
+                    colorHex: Long,
+                    coverClear: Boolean,
+                    sightLocked: Boolean,
+                    visibilityScore: Float
+                ) {}
+                override fun onHostReceiveClientPowerUp(senderId: String, powerUp: PowerUpType) {}
+                override fun onHostReceiveClientTeamToggle(clientId: String) {}
+                override fun onHostReceiveClientLoadoutUpdate(clientId: String, blasterId: String, laserColorHex: Long) {}
+            }
+        )
+
+        try {
+            val hostResult = hostManager.startHostServer(
+                LanNetworkManager.BeaconInfo(
+                    hostName = "المضيف",
+                    roomCode = "ABCD",
+                    mode = GameMode.TEAMS,
+                    playerCount = 1,
+                    maxPlayers = 6,
+                    isStarted = false
+                )
+            )
+            assertTrue("تشغيل السيرفر المحلي يجب أن ينجح", hostResult.isSuccess)
+
+            clientManager.joinRoomByIp(
+                ip = "127.0.0.1",
+                port = LanNetworkManager.TCP_PORT,
+                playerId = "android_client_2",
+                playerName = "مقاتل_2",
+                rank = 3,
+                blasterId = "onyx",
+                laserColorHex = 0xFFFF2A6DL
+            )
+
+            val deadlineMs = System.currentTimeMillis() + 5000L
+            while (System.currentTimeMillis() < deadlineMs &&
+                (hostJoinedLatch.count > 0 || clientConnectedLatch.count > 0)
+            ) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                Thread.sleep(40)
+            }
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+            assertEquals("لا يجب حدوث خطأ اتصال عند انضمام أندرويد إلى مضيف وحيد", null, clientFailureReason)
+            assertFalse("لا يجب انقطاع الاتصال فوراً بعد المصافحة", clientDisconnectedPrematurely)
+            assertEquals("يجب أن يتصل العميل بالمضيف بنجاح", 0L, clientConnectedLatch.count)
+            assertEquals("يجب أن يستلم المضيف طلب انضمام العميل", 0L, hostJoinedLatch.count)
+            assertEquals("مقاتل_2", joinedClientName)
+        } finally {
+            clientManager.stopAll()
+            hostManager.stopAll()
+        }
+    }
 }
+

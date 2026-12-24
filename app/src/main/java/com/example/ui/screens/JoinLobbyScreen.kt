@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.WifiTethering
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -71,6 +72,7 @@ import com.example.ui.theme.ChakraPetchFontFamily
 import com.example.ui.theme.CyberAmber
 import com.example.ui.theme.CyberGreen
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.SignalRed
 import com.example.ui.theme.SurfaceBorder
 import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextPrimary
@@ -272,12 +274,32 @@ fun JoinLobbyScreen(
                                         fontWeight = FontWeight.ExtraBold,
                                         color = TextPrimary
                                     )
-                                    Text(
-                                        state.connectionStatusMessage ?: "تأكد من الاتصال بنفس الواي فاي أو نقطة الاتصال",
-                                        fontSize = if (isTablet) 12.sp else 11.sp,
-                                        color = TextSecondary,
-                                        maxLines = 1
-                                    )
+                                    val statusMsg = state.connectionStatusMessage
+                                    val isErrorStatus = statusMsg != null && (statusMsg.contains("تعذر") || statusMsg.contains("ممتلئة") || statusMsg.contains("انقطع") || statusMsg.contains("أدخل"))
+                                    val isConnectingStatus = statusMsg != null && statusMsg.contains("جاري الاتصال")
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (isConnectingStatus) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(12.dp),
+                                                strokeWidth = 2.dp,
+                                                color = CyberAmber
+                                            )
+                                        }
+                                        Text(
+                                            statusMsg ?: "تأكد من الاتصال بنفس الواي فاي أو نقطة الاتصال",
+                                            fontSize = if (isTablet) 12.sp else 11.sp,
+                                            fontWeight = if (isErrorStatus || isConnectingStatus) FontWeight.Bold else FontWeight.Normal,
+                                            color = when {
+                                                isErrorStatus -> SignalRed
+                                                isConnectingStatus -> CyberAmber
+                                                else -> TextSecondary
+                                            },
+                                            maxLines = 2
+                                        )
+                                    }
                                 }
                                 NeonActionButton(
                                     text = "تحديث",

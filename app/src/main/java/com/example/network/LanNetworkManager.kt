@@ -1,6 +1,10 @@
 package com.example.network
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import com.example.data.DiscoveredRoom
 import com.example.data.GameMode
@@ -9,6 +13,7 @@ import com.example.data.MatchConfig
 import com.example.data.PlayerState
 import com.example.data.PowerUpType
 import com.example.data.Team
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,6 +36,7 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Zero-cost Local LAN Multiplayer Server & Client.
@@ -111,6 +117,7 @@ class LanNetworkManager(
         fun onHostReceiveClientLoadoutUpdate(clientId: String, blasterId: String, laserColorHex: Long)
         fun onHostReceiveClientPose(clientId: String, x: Float, y: Float, z: Float, headingDeg: Float, trackingModeName: String) {}
         fun onHostReceiveClientOutfitSig(clientId: String, outfitSigCompact: String) {}
+        fun onHostIpUpdated(ip: String) {}
     }
 
     private var serverSocket: ServerSocket? = null
@@ -122,12 +129,18 @@ class LanNetworkManager(
     private var clientWriter: BufferedWriter? = null
     private var discoverySocket: DatagramSocket? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    private var nsdRegListener: NsdManager.RegistrationListener? = null
+    private var nsdDiscoveryListener: NsdManager.DiscoveryListener? = null
 
     private val clientHandlers = ConcurrentHashMap<String, ClientConnection>()
     private val discoveredMap = ConcurrentHashMap<String, DiscoveredRoom>()
+    private val clientSessionGen = AtomicLong(0L)
 
     @Volatile
     private var isHostRunning = false
+
+    @Volatile
+    private var lastReportedHostIp: String = ""
 
     @Volatile
     private var currentBeaconInfo = BeaconInfo(
@@ -186,7 +199,14 @@ class LanNetworkManager(
             lower.startsWith("pdp") ||
             lower.startsWith("dummy") ||
             lower.startsWith("v4-") ||
-            lower.startsWith("epdg")
+            lower.startsWith("epdg") ||
+            lower.startsWith("p2p") ||
+            lower.contains("p2p-") ||
+            lower.startsWith("aware") ||
+            lower.startsWith("clat") ||
+            lower.startsWith("rndis") ||
+            lower.startsWith("ncm") ||
+            lower.startsWith("usb")
     }
 
     private fun isPrivateIPv4(ip: String): Boolean {
@@ -222,10 +242,10 @@ class LanNetworkManager(
         return targets
     }
 
-    fun getLocalIpAddress(): String {
+    private fun getCandidateLanIPv4s(): List<Pair<String, Int>> {
+        val candidates = mutableListOf<Pair<String, Int>>()
         try {
             val interfaces = NetworkInterface.getNetworkInterfaces()
-            val candidates = mutableListOf<Pair<String, Int>>()
             while (interfaces.hasMoreElements()) {
                 val iface = interfaces.nextElement()
                 if (!iface.isUp || iface.isLoopback || isVirtualOrCellularInterface(iface.name)) continue
@@ -235,23 +255,28 @@ class LanNetworkManager(
                     if (addr is Inet4Address && !addr.isLoopbackAddress) {
                         val ip = addr.hostAddress ?: continue
                         if (ip.startsWith("169.254.") || ip == "0.0.0.0") continue
-                        val priority = when {
-                            iface.name.contains("wlan", true) -> 1
-                            iface.name.contains("swlan", true) || iface.name.contains("ap", true) || iface.name.contains("softap", true) -> 2
-                            ip.startsWith("192.168.") -> 3
-                            ip.startsWith("172.20.10.") -> 4
-                            ip.startsWith("10.") -> 5
-                            ip.startsWith("172.") -> 6
-                            else -> 7
+                        val ifacePenalty = if (isPrivateIPv4(ip)) 0 else 100
+                        val priority = ifacePenalty + when {
+                            iface.name.equals("wlan0", true) -> 1
+                            iface.name.contains("swlan", true) || iface.name.startsWith("ap", true) || iface.name.contains("softap", true) -> 2
+                            iface.name.contains("wlan", true) -> 3
+                            ip.startsWith("192.168.") -> 4
+                            ip.startsWith("172.20.10.") -> 5
+                            ip.startsWith("10.") -> 6
+                            ip.startsWith("172.") -> 7
+                            else -> 8
                         }
                         candidates.add(ip to priority)
                     }
                 }
             }
-            return candidates.minByOrNull { it.second }?.first ?: "127.0.0.1"
         } catch (_: Exception) {
-            return "127.0.0.1"
         }
+        return candidates.sortedBy { it.second }
+    }
+
+    fun getLocalIpAddress(): String {
+        return getCandidateLanIPv4s().firstOrNull()?.first ?: "127.0.0.1"
     }
 
     /** Generates a 4-letter match Room Code (matching Light Wars AR). */
@@ -270,12 +295,14 @@ class LanNetworkManager(
         stopAll()
         return try {
             val localIp = getLocalIpAddress()
+            lastReportedHostIp = localIp
             currentBeaconInfo = initialBeacon
             val srv = ServerSocket()
             srv.reuseAddress = true
-            srv.bind(InetSocketAddress(TCP_PORT))
+            srv.bind(InetSocketAddress(TCP_PORT), 32)
             serverSocket = srv
             isHostRunning = true
+            registerNsdService(initialBeacon)
 
             acceptJob = scope.launch(Dispatchers.IO) {
                 while (isActive && isHostRunning) {
@@ -296,6 +323,12 @@ class LanNetworkManager(
                     while (isActive && isHostRunning) {
                         val info = currentBeaconInfo
                         val currentIp = getLocalIpAddress()
+                        if (currentIp != lastReportedHostIp && currentIp != "127.0.0.1") {
+                            lastReportedHostIp = currentIp
+                            scope.launch(Dispatchers.Main) {
+                                listener.onHostIpUpdated(currentIp)
+                            }
+                        }
                         val payload = JSONObject().apply {
                             put("magic", BEACON_MAGIC)
                             put("hostName", info.hostName)
@@ -462,11 +495,13 @@ class LanNetworkManager(
             } catch (_: Exception) {
             } finally {
                 val disconnectedId = conn.playerId
-                clientHandlers.remove(tempKey)
+                clientHandlers.remove(tempKey, conn)
                 if (disconnectedId != null) {
-                    clientHandlers.remove(disconnectedId)
-                    scope.launch(Dispatchers.Main) {
-                        listener.onHostReceiveClientLeave(disconnectedId)
+                    val removed = clientHandlers.remove(disconnectedId, conn)
+                    if (removed) {
+                        scope.launch(Dispatchers.Main) {
+                            listener.onHostReceiveClientLeave(disconnectedId)
+                        }
                     }
                 }
                 conn.close()
@@ -527,11 +562,13 @@ class LanNetworkManager(
         }.toString()
 
         scope.launch(Dispatchers.IO) {
-            val failedKeys = mutableListOf<String>()
+            val failed = mutableListOf<Pair<String, ClientConnection>>()
             clientHandlers.forEach { (key, conn) ->
-                if (!conn.sendLine(json)) failedKeys.add(key)
+                if (!conn.sendLine(json)) failed.add(key to conn)
             }
-            failedKeys.forEach { clientHandlers.remove(it)?.close() }
+            failed.forEach { (key, conn) ->
+                if (clientHandlers.remove(key, conn)) conn.close()
+            }
         }
     }
 
@@ -566,6 +603,7 @@ class LanNetworkManager(
         stopDiscovery()
         acquireMulticastLock()
         discoveredMap.clear()
+        startNsdDiscovery()
         discoveryJob = scope.launch(Dispatchers.IO) {
             var socket: DatagramSocket? = null
             try {
@@ -623,7 +661,7 @@ class LanNetworkManager(
 
     private fun emitFreshRooms() {
         val now = System.currentTimeMillis()
-        discoveredMap.entries.removeIf { now - it.value.lastSeenMs > 5000L }
+        discoveredMap.entries.removeIf { now - it.value.lastSeenMs > 8000L }
         val sorted = discoveredMap.values.sortedByDescending { it.lastSeenMs }
         scope.launch(Dispatchers.Main) {
             listener.onRoomsUpdated(sorted)
@@ -631,6 +669,7 @@ class LanNetworkManager(
     }
 
     fun stopDiscovery() {
+        stopNsdDiscovery()
         discoveryJob?.cancel()
         discoveryJob = null
         try {
@@ -639,6 +678,98 @@ class LanNetworkManager(
         }
         discoverySocket = null
         releaseMulticastLock()
+    }
+
+    private fun connectTcpSocketRobustly(cleanIp: String, port: Int): Socket {
+        // Loopback (e.g. automated tests or same-device check): connect directly with no extra Wi-Fi detour
+        if (cleanIp == "127.0.0.1" || cleanIp == "localhost") {
+            val s = Socket()
+            s.tcpNoDelay = true
+            s.connect(InetSocketAddress(cleanIp, port), 2500)
+            return s
+        }
+
+        val targetAddr = InetAddress.getByName(cleanIp)
+        val ipParts = cleanIp.split(".")
+        val subnetPrefix = if (ipParts.size == 4) "${ipParts[0]}.${ipParts[1]}.${ipParts[2]}." else null
+        var lastError: Exception? = null
+
+        for (attempt in 0..1) {
+            // 1) If phone is connected to Wi-Fi AND Mobile Data is ON, ConnectivityManager may route default sockets
+            // over cellular when Wi-Fi has no internet! Explicitly bind socket via active Wi-Fi Network(s).
+            try {
+                val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                val wifiNetworks = cm?.allNetworks.orEmpty().filter { net ->
+                    val caps = cm?.getNetworkCapabilities(net)
+                    caps != null &&
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                }
+                for (net in wifiNetworks) {
+                    var sock: Socket? = null
+                    try {
+                        sock = net.socketFactory.createSocket()
+                        sock.tcpNoDelay = true
+                        sock.connect(InetSocketAddress(targetAddr, port), 2200)
+                        return sock
+                    } catch (e: Exception) {
+                        lastError = e
+                        runCatching { sock?.close() }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+
+            // 2) If this Android device itself is acting as the Hotspot AP (ap0 / swlan0) and connecting to a client
+            // Host on that AP subnet, bind socket directly to our matching local LAN interface IP to bypass cellular!
+            if (subnetPrefix != null) {
+                for ((localIp, _) in getCandidateLanIPv4s()) {
+                    if (localIp.startsWith(subnetPrefix) && localIp != cleanIp) {
+                        var sock: Socket? = null
+                        try {
+                            sock = Socket()
+                            sock.tcpNoDelay = true
+                            sock.bind(InetSocketAddress(InetAddress.getByName(localIp), 0))
+                            sock.connect(InetSocketAddress(targetAddr, port), 2200)
+                            return sock
+                        } catch (e: Exception) {
+                            lastError = e
+                            runCatching { sock?.close() }
+                        }
+                    }
+                }
+            }
+
+            // 3) Standard socket fallback (Ethernet, USB tether, or OS routing)
+            var fallbackSock: Socket? = null
+            try {
+                fallbackSock = Socket()
+                fallbackSock.tcpNoDelay = true
+                fallbackSock.connect(InetSocketAddress(targetAddr, port), 2600)
+                return fallbackSock
+            } catch (e: Exception) {
+                lastError = e
+                runCatching { fallbackSock?.close() }
+            }
+
+            if (attempt == 0) {
+                Thread.sleep(280)
+            }
+        }
+        throw (lastError ?: Exception("Connection failed to $cleanIp:$port"))
+    }
+
+    private fun normalizeIpInput(raw: String): String {
+        val sb = StringBuilder(raw.length)
+        for (ch in raw.trim()) {
+            when (ch) {
+                in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
+                in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
+                '٫', '،' -> sb.append('.')
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString().trim()
     }
 
     fun joinRoomByIp(
@@ -651,54 +782,57 @@ class LanNetworkManager(
         laserColorHex: Long
     ) {
         stopClient()
-        val cleanIp = ip.trim()
+        val cleanIp = normalizeIpInput(ip)
         if (cleanIp.isEmpty()) {
             listener.onClientConnectionFailed("أدخل عنوان IP الخاص بالمضيف أولاً.")
             return
         }
 
+        val myGen = clientSessionGen.incrementAndGet()
         clientReaderJob = scope.launch(Dispatchers.IO) {
+            var didConnect = false
+            var emittedFailure = false
             try {
-                var connectedSocket: Socket? = null
-                var lastError: Exception? = null
-                for (attempt in 0..1) {
-                    try {
-                        val s = Socket()
-                        s.tcpNoDelay = true
-                        s.connect(InetSocketAddress(cleanIp, port), 4500)
-                        connectedSocket = s
-                        break
-                    } catch (e: Exception) {
-                        lastError = e
-                        if (attempt == 0) delay(350)
-                    }
+                val socket = connectTcpSocketRobustly(cleanIp, port)
+                if (!isActive || clientSessionGen.get() != myGen) {
+                    runCatching { socket.close() }
+                    return@launch
                 }
-                val socket = connectedSocket ?: throw (lastError ?: Exception("Connection failed"))
                 clientSocket = socket
                 val writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8))
                 val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
                 clientWriter = writer
 
-                sendClientPacket(JSONObject().apply {
+                // Send JOIN synchronously and flush before waiting for STATE frames
+                val joinPacket = JSONObject().apply {
                     put("type", "JOIN")
                     put("playerId", playerId)
                     put("name", playerName)
                     put("rank", rank)
                     put("blasterId", blasterId)
                     put("laserColorHex", laserColorHex)
-                })
-
-                scope.launch(Dispatchers.Main) {
-                    listener.onClientConnectedToHost(cleanIp)
+                }.toString()
+                synchronized(writer) {
+                    writer.write(joinPacket)
+                    writer.newLine()
+                    writer.flush()
                 }
 
-                while (isActive) {
+                didConnect = true
+                scope.launch(Dispatchers.Main) {
+                    if (clientSessionGen.get() == myGen) {
+                        listener.onClientConnectedToHost(cleanIp)
+                    }
+                }
+
+                while (isActive && clientSessionGen.get() == myGen) {
                     val line = readBoundedLine(reader, MAX_LINE_LENGTH * 8) ?: break
                     if (line.isBlank()) continue
                     val json = JSONObject(line)
                     when (json.optString("type")) {
                         "ERROR" -> {
                             val msg = json.optString("message", "الغرفة ممتلئة")
+                            emittedFailure = true
                             scope.launch(Dispatchers.Main) { listener.onClientConnectionFailed(msg) }
                             break
                         }
@@ -716,14 +850,23 @@ class LanNetworkManager(
                         }
                     }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (_: Exception) {
-                scope.launch(Dispatchers.Main) {
-                    listener.onClientConnectionFailed("تعذر الاتصال بـ $cleanIp — تأكد من الاتصال بنفس الواي فاي أو نقطة الاتصال.")
+                if (clientSessionGen.get() == myGen) {
+                    emittedFailure = true
+                    scope.launch(Dispatchers.Main) {
+                        listener.onClientConnectionFailed("تعذر الاتصال بـ $cleanIp — تأكد من الاتصال بنفس الواي فاي أو نقطة الاتصال.")
+                    }
                 }
             } finally {
-                stopClient()
-                scope.launch(Dispatchers.Main) {
-                    listener.onClientDisconnected()
+                if (clientSessionGen.get() == myGen) {
+                    stopClient()
+                    if (didConnect && !emittedFailure) {
+                        scope.launch(Dispatchers.Main) {
+                            listener.onClientDisconnected()
+                        }
+                    }
                 }
             }
         }
@@ -873,7 +1016,109 @@ class LanNetworkManager(
         }
     }
 
+    private fun registerNsdService(info: BeaconInfo) {
+        unregisterNsdService()
+        try {
+            val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
+            val serviceInfo = NsdServiceInfo().apply {
+                serviceName = "LP_${info.roomCode}_${info.hostName.take(10)}"
+                serviceType = "_laserpulse._tcp."
+                port = TCP_PORT
+                setAttribute("roomCode", info.roomCode)
+                setAttribute("hostName", info.hostName)
+                setAttribute("mode", info.mode.name)
+                setAttribute("maxPlayers", info.maxPlayers.toString())
+            }
+            val reg = object : NsdManager.RegistrationListener {
+                override fun onServiceRegistered(nsdServiceInfo: NsdServiceInfo) {}
+                override fun onRegistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+                override fun onServiceUnregistered(arg0: NsdServiceInfo) {}
+                override fun onUnregistrationFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+            }
+            nsdRegListener = reg
+            nsd.registerService(serviceInfo, NsdManager.PROTOCOL_DNS_SD, reg)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun unregisterNsdService() {
+        val reg = nsdRegListener ?: return
+        nsdRegListener = null
+        try {
+            val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
+            nsd?.unregisterService(reg)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun startNsdDiscovery() {
+        stopNsdDiscovery()
+        try {
+            val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager ?: return
+            val disc = object : NsdManager.DiscoveryListener {
+                override fun onDiscoveryStarted(regType: String) {}
+                override fun onServiceFound(service: NsdServiceInfo) {
+                    if (!service.serviceType.contains("_laserpulse._tcp")) return
+                    try {
+                        @Suppress("DEPRECATION")
+                        nsd.resolveService(service, object : NsdManager.ResolveListener {
+                            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+                            override fun onServiceResolved(resolved: NsdServiceInfo) {
+                                @Suppress("DEPRECATION")
+                                val hostIp = resolved.host?.hostAddress ?: return
+                                if (!isPrivateIPv4(hostIp) && hostIp != "127.0.0.1") return
+                                val attrs = resolved.attributes
+                                fun attrStr(key: String): String? =
+                                    attrs[key]?.let { runCatching { String(it, Charsets.UTF_8) }.getOrNull() }
+                                val roomCode = attrStr("roomCode") ?: resolved.serviceName.substringAfter("LP_", "----").take(4)
+                                val hostName = sanitizePlayerName(attrStr("hostName") ?: resolved.serviceName)
+                                val mode = GameMode.entries.find { it.name == attrStr("mode") } ?: GameMode.TEAMS
+                                val maxPlayers = attrStr("maxPlayers")?.toIntOrNull() ?: mode.maxPlayers
+                                val existing = discoveredMap[hostIp]
+                                if (existing == null) {
+                                    discoveredMap[hostIp] = DiscoveredRoom(
+                                        hostName = hostName,
+                                        hostIp = hostIp,
+                                        port = resolved.port.takeIf { it > 0 } ?: TCP_PORT,
+                                        roomCode = roomCode,
+                                        mode = mode,
+                                        playerCount = 1,
+                                        maxPlayers = maxPlayers,
+                                        isStarted = false,
+                                        lastSeenMs = System.currentTimeMillis()
+                                    )
+                                    emitFreshRooms()
+                                }
+                            }
+                        })
+                    } catch (_: Throwable) {
+                    }
+                }
+                override fun onServiceLost(service: NsdServiceInfo) {}
+                override fun onDiscoveryStopped(serviceType: String) {}
+                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                    runCatching { nsd.stopServiceDiscovery(this) }
+                }
+                override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
+            }
+            nsdDiscoveryListener = disc
+            nsd.discoverServices("_laserpulse._tcp.", NsdManager.PROTOCOL_DNS_SD, disc)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun stopNsdDiscovery() {
+        val disc = nsdDiscoveryListener ?: return
+        nsdDiscoveryListener = null
+        try {
+            val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
+            nsd?.stopServiceDiscovery(disc)
+        } catch (_: Throwable) {
+        }
+    }
+
     fun stopClient() {
+        clientSessionGen.incrementAndGet()
         clientReaderJob?.cancel()
         clientReaderJob = null
         clientWriter = null
@@ -886,6 +1131,7 @@ class LanNetworkManager(
 
     fun stopHost() {
         isHostRunning = false
+        unregisterNsdService()
         acceptJob?.cancel()
         beaconJob?.cancel()
         acceptJob = null

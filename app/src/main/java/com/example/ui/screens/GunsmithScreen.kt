@@ -57,9 +57,9 @@ import com.example.data.GameScreen
 import com.example.data.GameUiState
 import com.example.data.GunsmithCatalog
 import com.example.data.GunsmithItem
-import com.example.ui.components.BlasterStudioImage
 import com.example.ui.components.BroadcastTagPill
 import com.example.ui.components.ChamferedRectShape
+import com.example.ui.components.Gunsmith3DPreview
 import com.example.ui.components.NeonActionButton
 import com.example.ui.components.NeonGlassCard
 import com.example.ui.components.SlantedPlateShape
@@ -180,11 +180,23 @@ fun GunsmithScreen(
                                 .tacticalCornerTicks(finish?.accent ?: BroadcastRed, tickLength = 14.dp, strokeWidth = 2.5.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            BlasterStudioImage(
-                                blaster = base,
-                                fillBackground = false,
-                                padding = if (isTablet) 16.dp else 8.dp,
+                            Gunsmith3DPreview(
+                                weapon = effective,
+                                customization = state.customization,
+                                autoSpin = true,
+                                interactive = true,
                                 modifier = Modifier.fillMaxSize()
+                            )
+                            Text(
+                                text = "3D • اسحب للتدوير",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = BroadcastWhite,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .background(HudInk.copy(alpha = 0.72f), SlantedPlateShape(4.dp))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
                             )
                             // معاينة شعاع الليزر المخصص أسفل المنصة
                             val beamColor = Color(effective.bulletColorHex)
