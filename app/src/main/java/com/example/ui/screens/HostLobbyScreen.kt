@@ -304,13 +304,13 @@ fun HostLobbyScreen(
                                 ) {
                                     Icon(
                                         imageVector = if (hasCapturedSignature) Icons.Default.CheckCircle else Icons.Default.CameraAlt,
-                                        contentDescription = "تصوير الوجه والملابس للتعرّف",
+                                        contentDescription = "تصوير الهوية أو الملابس للتعرّف",
                                         tint = if (hasCapturedSignature) CyberGreen else CyberAmber,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = if (hasCapturedSignature) "تم تصوير الوجه والملابس ✓ (إعادة التصوير)" else "تصوير الوجه والملابس للتعرّف",
+                                        text = if (hasCapturedSignature) "تم حفظ بصمة التعرّف ✓ (تحديث)" else "تصوير الهوية أو الملابس للتعرّف",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = if (hasCapturedSignature) CyberGreen else CyberAmber

@@ -7,7 +7,9 @@ import android.util.Size
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.core.resolutionselector.ResolutionSelector
@@ -18,6 +20,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material3.Icon
@@ -74,6 +78,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.tracking.HybridTrackingEngine
+import com.example.tracking.IdentityCaptureMode
 import com.example.tracking.OutfitSignature
 import com.example.ui.components.ChamferedRectShape
 import com.example.ui.components.NeonActionButton
@@ -89,6 +94,9 @@ import com.example.ui.theme.SurfaceElevated
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.VoidBg
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.pose.PoseDetection
+import com.google.mlkit.vision.pose.defaults.PoseDetectorOptions
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -99,12 +107,17 @@ private fun isRobolectricIdentityEnv(): Boolean {
 
 /**
  * نافذة التصوير المسبق قبل بدء المعركة:
- * يلتقط كل لاعب صورة لوجهه وملابسه (أمامية افتراضياً أو خلفية) لاستخراج بصمة هجينة
- * تتكوّن من بصمة الوجه/الرأس + طيف ألوان الملابس، مما يمكّن اللعبة من التفريق الحقيقي بين اللاعبين.
+ * يختار اللاعب بين وضع:
+ * 1) الوجه + الملابس (FACE_AND_OUTFIT)
+ * 2) الملابس فقط بدون إظهار الوجه (OUTFIT_ONLY)
+ * مع تشغيل ML Kit Pose Detection لتحديد موقع القميص والرأس بدقة بدلاً من أخذ لون الجدار الخلفي.
  */
+@OptIn(ExperimentalGetImage::class)
 @Composable
 fun PlayerIdentityCaptureModal(
     initialSignatureCompact: String,
+    initialMode: IdentityCaptureMode = IdentityCaptureMode.FACE_AND_OUTFIT,
+    onModeChanged: (IdentityCaptureMode) -> Unit = {},
     onCaptured: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -113,15 +126,26 @@ fun PlayerIdentityCaptureModal(
     val lifecycleOwner = LocalLifecycleOwner.current
     val isRobolectric = remember { isRobolectricIdentityEnv() }
 
-    val fallbackSample = remember {
-        OutfitSignature(
-            hueBins = listOf(0.55f, 0.20f, 0.05f, 0.02f, 0.02f, 0.02f, 0.02f, 0.04f, 0.02f, 0.02f, 0.02f, 0.02f),
-            avgSat = 0.68f,
-            avgVal = 0.66f,
-            faceHue = 24f,
-            faceSat = 0.36f,
-            faceVal = 0.76f
-        )
+    var captureMode by remember { mutableStateOf(initialMode) }
+    val includeFace = captureMode == IdentityCaptureMode.FACE_AND_OUTFIT
+
+    val fallbackSample = remember(captureMode) {
+        if (captureMode == IdentityCaptureMode.FACE_AND_OUTFIT) {
+            OutfitSignature(
+                hueBins = listOf(0.55f, 0.20f, 0.05f, 0.02f, 0.02f, 0.02f, 0.02f, 0.04f, 0.02f, 0.02f, 0.02f, 0.02f),
+                avgSat = 0.68f,
+                avgVal = 0.66f,
+                faceHue = 24f,
+                faceSat = 0.36f,
+                faceVal = 0.76f
+            )
+        } else {
+            OutfitSignature(
+                hueBins = listOf(0.55f, 0.20f, 0.05f, 0.02f, 0.02f, 0.02f, 0.02f, 0.04f, 0.02f, 0.02f, 0.02f, 0.02f),
+                avgSat = 0.68f,
+                avgVal = 0.66f
+            )
+        }
     }
 
     var hasCameraPermission by remember {
@@ -132,11 +156,15 @@ fun PlayerIdentityCaptureModal(
     }
     var useFrontCamera by remember { mutableStateOf(true) }
     var cameraFailed by remember { mutableStateOf(false) }
+    var poseLockedLive by remember { mutableStateOf(false) }
 
-    var liveSignature by remember {
+    var liveSignature by remember(captureMode) {
         mutableStateOf(
-            OutfitSignature.fromCompactString(initialSignatureCompact)
-                ?: if (isRobolectric) fallbackSample else null
+            OutfitSignature.fromCompactString(initialSignatureCompact)?.let { existing ->
+                if (captureMode == IdentityCaptureMode.OUTFIT_ONLY && existing.hasFaceZone) {
+                    existing.copy(faceHue = -1f, faceSat = -1f, faceVal = -1f)
+                } else existing
+            } ?: if (isRobolectric) fallbackSample else null
         )
     }
     var previewColorArgb by remember {
@@ -168,21 +196,21 @@ fun PlayerIdentityCaptureModal(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 18.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center
         ) {
             val isTablet = isTabletLayout(maxWidth, maxHeight)
             NeonGlassCard(
                 modifier = Modifier
-                    .fillMaxWidth(if (isTablet) 0.84f else 0.98f)
-                    .fillMaxHeight(if (isTablet) 0.90f else 0.96f),
+                    .fillMaxWidth(if (isTablet) 0.86f else 0.98f)
+                    .fillMaxHeight(if (isTablet) 0.92f else 0.97f),
                 borderColor = NeonCyan
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(if (isTablet) 20.dp else 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                        .padding(if (isTablet) 18.dp else 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     // الرأس: العنوان + زر تبديل الكاميرا + إغلاق
                     Row(
@@ -192,33 +220,35 @@ fun PlayerIdentityCaptureModal(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(36.dp)
                                     .background(NeonCyan.copy(alpha = 0.18f), CircleShape)
                                     .border(1.2.dp, NeonCyan, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Face,
-                                    contentDescription = "مسح الوجه والملابس",
+                                    imageVector = if (includeFace) Icons.Default.Face else Icons.Default.Checkroom,
+                                    contentDescription = "تحديد بصمة اللاعب",
                                     tint = NeonCyan,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             Column {
                                 Text(
-                                    text = "تصوير الوجه والملابس قبل المعركة",
+                                    text = if (includeFace) "تصوير الوجه والملابس قبل المعركة" else "تصوير الملابس فقط (بدون وجه)",
                                     style = if (isTablet) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Black,
                                     color = TextPrimary
                                 )
                                 Text(
-                                    text = "ضع وجهك داخل الإطار العلوي وملابسك في الإطار السفلي ليتميّز خصومك عنك بدقة",
+                                    text = captureMode.descAr,
                                     fontSize = 11.sp,
-                                    color = TextSecondary
+                                    color = TextSecondary,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -253,21 +283,58 @@ fun PlayerIdentityCaptureModal(
                         }
                     }
 
+                    // خيار خصوصية التصوير: الوجه + الملابس أو الملابس فقط
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CaptureModePill(
+                            title = IdentityCaptureMode.FACE_AND_OUTFIT.labelAr,
+                            icon = Icons.Default.Face,
+                            selected = captureMode == IdentityCaptureMode.FACE_AND_OUTFIT,
+                            accent = NeonCyan,
+                            testTag = "capture_mode_face_and_outfit",
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            captureMode = IdentityCaptureMode.FACE_AND_OUTFIT
+                            onModeChanged(IdentityCaptureMode.FACE_AND_OUTFIT)
+                        }
+                        CaptureModePill(
+                            title = "الملابس فقط (بدون وجه)",
+                            icon = Icons.Default.Checkroom,
+                            selected = captureMode == IdentityCaptureMode.OUTFIT_ONLY,
+                            accent = CyberGreen,
+                            testTag = "capture_mode_outfit_only",
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            captureMode = IdentityCaptureMode.OUTFIT_ONLY
+                            onModeChanged(IdentityCaptureMode.OUTFIT_ONLY)
+                        }
+                    }
+
                     // منطقة المعاينة + بيانات التحليل الفوري
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // الكاميرا مع إطاري الوجه والملابس
+                        // الكاميرا مع إطارات التوجيه
                         Box(
                             modifier = Modifier
                                 .weight(1.35f)
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(HudInk)
-                                .border(2.dp, if (liveSignature != null) CyberGreen else CyberAmber, RoundedCornerShape(16.dp)),
+                                .border(
+                                    2.dp,
+                                    when {
+                                        poseLockedLive -> CyberGreen
+                                        liveSignature != null -> NeonCyan
+                                        else -> CyberAmber
+                                    },
+                                    RoundedCornerShape(16.dp)
+                                ),
                             contentAlignment = Alignment.Center
                         ) {
                             if (!isRobolectric && hasCameraPermission && !cameraFailed) {
@@ -279,10 +346,18 @@ fun PlayerIdentityCaptureModal(
                                 }
                                 val analyzerExecutor = remember { Executors.newSingleThreadExecutor() }
                                 val isProcessing = remember { AtomicBoolean(false) }
+                                val poseDetector = remember {
+                                    PoseDetection.getClient(
+                                        PoseDetectorOptions.Builder()
+                                            .setDetectorMode(PoseDetectorOptions.STREAM_MODE)
+                                            .build()
+                                    )
+                                }
 
-                                DisposableEffect(lifecycleOwner, previewView, useFrontCamera) {
+                                DisposableEffect(lifecycleOwner, previewView, useFrontCamera, captureMode) {
                                     val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
                                     var providerRef: ProcessCameraProvider? = null
+                                    val activeIncludeFace = captureMode == IdentityCaptureMode.FACE_AND_OUTFIT
                                     cameraProviderFuture.addListener({
                                         try {
                                             val provider = cameraProviderFuture.get()
@@ -309,7 +384,7 @@ fun PlayerIdentityCaptureModal(
                                                     ResolutionSelector.Builder()
                                                         .setResolutionStrategy(
                                                             ResolutionStrategy(
-                                                                Size(320, 240),
+                                                                Size(480, 360),
                                                                 ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
                                                             )
                                                         )
@@ -319,24 +394,57 @@ fun PlayerIdentityCaptureModal(
                                                 .build().apply {
                                                     setAnalyzer(analyzerExecutor) { imageProxy ->
                                                         val nowMs = System.currentTimeMillis()
-                                                        if ((nowMs - lastSampleMs) < 220L || !isProcessing.compareAndSet(false, true)) {
+                                                        val mediaImage = imageProxy.image
+                                                        if (mediaImage == null ||
+                                                            (nowMs - lastSampleMs) < 180L ||
+                                                            !isProcessing.compareAndSet(false, true)
+                                                        ) {
                                                             imageProxy.close()
                                                             return@setAnalyzer
                                                         }
                                                         lastSampleMs = nowMs
-                                                        try {
-                                                            val sig = HybridTrackingEngine.extractSelfieCaptureSignature(imageProxy)
-                                                            if (sig != null) {
-                                                                val previewCol = HybridTrackingEngine.dominantPreviewColorArgb(sig)
-                                                                ContextCompat.getMainExecutor(context).execute {
-                                                                    liveSignature = sig
-                                                                    previewColorArgb = previewCol
+                                                        val rotDeg = imageProxy.imageInfo.rotationDegrees
+                                                        val frameW = if (rotDeg == 90 || rotDeg == 270) imageProxy.height else imageProxy.width
+                                                        val frameH = if (rotDeg == 90 || rotDeg == 270) imageProxy.width else imageProxy.height
+                                                        val inputImage = InputImage.fromMediaImage(mediaImage, rotDeg)
+
+                                                        poseDetector.process(inputImage)
+                                                            .addOnSuccessListener { pose ->
+                                                                val regions = computePoseFrameRegions(pose, frameW, frameH)
+                                                                val sig = HybridTrackingEngine.extractSelfieCaptureSignature(
+                                                                    image = imageProxy,
+                                                                    includeFace = activeIncludeFace,
+                                                                    detectedHeadRegion = regions?.first,
+                                                                    detectedTorsoRegion = regions?.second
+                                                                )
+                                                                if (sig != null) {
+                                                                    val previewCol = HybridTrackingEngine.dominantPreviewColorArgb(sig)
+                                                                    val hasPose = regions != null
+                                                                    ContextCompat.getMainExecutor(context).execute {
+                                                                        liveSignature = sig
+                                                                        previewColorArgb = previewCol
+                                                                        poseLockedLive = hasPose
+                                                                    }
                                                                 }
                                                             }
-                                                        } finally {
-                                                            isProcessing.set(false)
-                                                            imageProxy.close()
-                                                        }
+                                                            .addOnFailureListener {
+                                                                val sig = HybridTrackingEngine.extractSelfieCaptureSignature(
+                                                                    image = imageProxy,
+                                                                    includeFace = activeIncludeFace
+                                                                )
+                                                                if (sig != null) {
+                                                                    val previewCol = HybridTrackingEngine.dominantPreviewColorArgb(sig)
+                                                                    ContextCompat.getMainExecutor(context).execute {
+                                                                        liveSignature = sig
+                                                                        previewColorArgb = previewCol
+                                                                        poseLockedLive = false
+                                                                    }
+                                                                }
+                                                            }
+                                                            .addOnCompleteListener {
+                                                                isProcessing.set(false)
+                                                                imageProxy.close()
+                                                            }
                                                     }
                                                 }
 
@@ -370,6 +478,10 @@ fun PlayerIdentityCaptureModal(
 
                                 DisposableEffect(Unit) {
                                     onDispose {
+                                        try {
+                                            poseDetector.close()
+                                        } catch (_: Throwable) {
+                                        }
                                         analyzerExecutor.shutdown()
                                     }
                                 }
@@ -392,7 +504,7 @@ fun PlayerIdentityCaptureModal(
                                     )
                                     Text(
                                         text = when {
-                                            !hasCameraPermission -> "يلزم منح صلاحية الكاميرا لتصوير الوجه والملابس"
+                                            !hasCameraPermission -> "يلزم منح صلاحية الكاميرا لالتقاط البصمة"
                                             isRobolectric -> "معاينة البصمة الذكية جاهزة (بيئة الاختبار)"
                                             else -> "تعذر تشغيل الكاميرا، تأكد من صلاحية الوصول"
                                         },
@@ -406,54 +518,83 @@ fun PlayerIdentityCaptureModal(
 
                             val headGuideColor = NeonCyan
                             val torsoGuideColor = CyberGreen
-                            // إطارات توجيه الوجه والملابس فوق المعاينة
+                            // إطارات التوجيه: في وضع الملابس فقط نُخفي إطار الوجه ونكبر إطار الملابس
                             Canvas(modifier = Modifier.fillMaxSize()) {
                                 val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
-                                val headLeft = size.width * 0.36f
-                                val headTop = size.height * 0.12f
-                                val headW = size.width * 0.28f
-                                val headH = size.height * 0.32f
-                                drawRoundRect(
-                                    color = headGuideColor,
-                                    topLeft = Offset(headLeft, headTop),
-                                    size = ComposeSize(headW, headH),
-                                    cornerRadius = CornerRadius(headW * 0.45f, headW * 0.45f),
-                                    style = Stroke(width = 2.6.dp.toPx(), pathEffect = dash)
-                                )
+                                if (includeFace) {
+                                    val headLeft = size.width * 0.36f
+                                    val headTop = size.height * 0.11f
+                                    val headW = size.width * 0.28f
+                                    val headH = size.height * 0.31f
+                                    drawRoundRect(
+                                        color = headGuideColor,
+                                        topLeft = Offset(headLeft, headTop),
+                                        size = ComposeSize(headW, headH),
+                                        cornerRadius = CornerRadius(headW * 0.45f, headW * 0.45f),
+                                        style = Stroke(width = 2.6.dp.toPx(), pathEffect = dash)
+                                    )
 
-                                val torsoLeft = size.width * 0.28f
-                                val torsoTop = size.height * 0.49f
-                                val torsoW = size.width * 0.44f
-                                val torsoH = size.height * 0.40f
-                                drawRoundRect(
-                                    color = torsoGuideColor,
-                                    topLeft = Offset(torsoLeft, torsoTop),
-                                    size = ComposeSize(torsoW, torsoH),
-                                    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
-                                    style = Stroke(width = 2.6.dp.toPx(), pathEffect = dash)
+                                    val torsoLeft = size.width * 0.30f
+                                    val torsoTop = size.height * 0.49f
+                                    val torsoW = size.width * 0.40f
+                                    val torsoH = size.height * 0.40f
+                                    drawRoundRect(
+                                        color = torsoGuideColor,
+                                        topLeft = Offset(torsoLeft, torsoTop),
+                                        size = ComposeSize(torsoW, torsoH),
+                                        cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
+                                        style = Stroke(width = 2.6.dp.toPx(), pathEffect = dash)
+                                    )
+                                } else {
+                                    val torsoLeft = size.width * 0.24f
+                                    val torsoTop = size.height * 0.20f
+                                    val torsoW = size.width * 0.52f
+                                    val torsoH = size.height * 0.62f
+                                    drawRoundRect(
+                                        color = torsoGuideColor,
+                                        topLeft = Offset(torsoLeft, torsoTop),
+                                        size = ComposeSize(torsoW, torsoH),
+                                        cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
+                                        style = Stroke(width = 3.dp.toPx(), pathEffect = dash)
+                                    )
+                                }
+                            }
+
+                            if (includeFace) {
+                                Text(
+                                    text = "الوجه / الرأس",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = BroadcastWhite,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = 6.dp)
+                                        .background(HudInk.copy(alpha = 0.78f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = "بدون تصوير الوجه ✓",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = CyberGreen,
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = 6.dp)
+                                        .background(HudInk.copy(alpha = 0.78f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
                             }
 
                             Text(
-                                text = "الوجه / الرأس",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Black,
-                                color = BroadcastWhite,
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .padding(top = 8.dp)
-                                    .background(HudInk.copy(alpha = 0.78f), RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            )
-                            Text(
-                                text = "الملابس / القميص",
+                                text = if (poseLockedLive) "تم رصد جسمك تلقائياً ✓" else "الملابس / القميص",
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Black,
                                 color = CyberGreen,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(bottom = 8.dp)
-                                    .background(HudInk.copy(alpha = 0.78f), RoundedCornerShape(6.dp))
+                                    .background(HudInk.copy(alpha = 0.80f), RoundedCornerShape(6.dp))
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                             )
                         }
@@ -472,8 +613,8 @@ fun PlayerIdentityCaptureModal(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(
-                                    modifier = Modifier.padding(14.dp),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
                                     Row(
@@ -488,7 +629,12 @@ fun PlayerIdentityCaptureModal(
                                         )
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = if (liveSignature != null) "تم رصد الوجه والملابس — جاهز للالتقاط" else "ضع وجهك وملابسك داخل الإطار",
+                                                text = when {
+                                                    liveSignature != null && includeFace -> "تم رصد الوجه والملابس — جاهز للالتقاط"
+                                                    liveSignature != null && !includeFace -> "تم رصد لون الملابس فقط — جاهز"
+                                                    includeFace -> "ضع وجهك وقميصك داخل الإطار"
+                                                    else -> "وجّه الكاميرا نحو قميصك أو ملابسك"
+                                                },
                                                 fontSize = 12.sp,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = if (liveSignature != null) CyberGreen else CyberAmber
@@ -501,7 +647,11 @@ fun PlayerIdentityCaptureModal(
                                         }
                                     }
                                     Text(
-                                        text = "يُرسل النظام هذه البصمة تلقائياً لجميع اللاعبين في الغرفة لتمييزك بدقة أثناء القتال.",
+                                        text = if (includeFace) {
+                                            "يُرسل النظام بصمة الوجه وألوان ملابسك للاعبين لتمييزك بدقة داخل المعركة."
+                                        } else {
+                                            "سيتم حفظ ومشاركة بصمة ألوان ملابسك فقط دون أي بيانات للوجه."
+                                        },
                                         fontSize = 11.sp,
                                         color = TextSecondary
                                     )
@@ -511,14 +661,16 @@ fun PlayerIdentityCaptureModal(
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 val resolvedSig = liveSignature ?: if (isRobolectric) fallbackSample else null
                                 NeonActionButton(
-                                    text = "التقاط وحفظ البصمة",
+                                    text = if (includeFace) "التقاط وحفظ الوجه والملابس" else "التقاط وحفظ الملابس فقط",
                                     accentColor = CyberGreen,
                                     icon = Icons.Default.CheckCircle,
                                     enabled = resolvedSig != null,
                                     testTag = "capture_identity_confirm_button",
                                     modifier = Modifier.fillMaxWidth(),
                                     onClick = {
-                                        val compact = resolvedSig?.toCompactString()
+                                        val compact = resolvedSig?.let { s ->
+                                            if (includeFace) s else s.copy(faceHue = -1f, faceSat = -1f, faceVal = -1f)
+                                        }?.toCompactString()
                                         if (!compact.isNullOrBlank()) {
                                             onCaptured(compact)
                                         }
@@ -539,6 +691,52 @@ fun PlayerIdentityCaptureModal(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CaptureModePill(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    accent: Color,
+    testTag: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val shape = ChamferedRectShape(topEndCut = 8.dp, bottomStartCut = 8.dp)
+    Surface(
+        modifier = modifier
+            .height(48.dp)
+            .clip(shape)
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        color = if (selected) accent.copy(alpha = 0.24f) else SurfaceElevated.copy(alpha = 0.85f),
+        border = BorderStroke(1.4.dp, if (selected) accent else SurfaceElevated),
+        shape = shape
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = if (selected) accent else TextSecondary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = title,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (selected) TextPrimary else TextSecondary,
+                maxLines = 1
+            )
         }
     }
 }

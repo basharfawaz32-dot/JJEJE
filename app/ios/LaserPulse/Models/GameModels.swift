@@ -632,6 +632,213 @@ struct LeaderboardEntry: Identifiable, Codable, Equatable {
     var isLocal: Bool = false
 }
 
+enum IdentityCaptureMode: String, CaseIterable, Identifiable {
+    case faceAndOutfit = "FACE_AND_OUTFIT"
+    case outfitOnly = "OUTFIT_ONLY"
+
+    var id: String { rawValue }
+
+    var labelAr: String {
+        switch self {
+        case .faceAndOutfit: return "الوجه + الملابس"
+        case .outfitOnly: return "الملابس فقط"
+        }
+    }
+
+    var descAr: String {
+        switch self {
+        case .faceAndOutfit: return "يلتقط ملامح الرأس ولون الملابس معاً لأعلى دقة تمييز"
+        case .outfitOnly: return "خصوصية تامة — يلتقط ألوان ملابسك فقط دون تصوير الوجه"
+        }
+    }
+}
+
+enum ReticleTargetStatus: String, Equatable {
+    case noTarget = "NO_TARGET"
+    case bodyLocked = "BODY_LOCKED"
+    case headLocked = "HEAD_LOCKED"
+    case blockedCover = "BLOCKED_COVER"
+}
+
+struct PersonSightResult: Equatable {
+    var status: ReticleTargetStatus = .noTarget
+    var boxLeftNorm: Float = 0
+    var boxTopNorm: Float = 0
+    var boxRightNorm: Float = 0
+    var boxBottomNorm: Float = 0
+    var hasBox: Bool = false
+    var isHeadshot: Bool = false
+    var visibilityScore: Float = 0
+    var liveOutfitSigCompact: String = ""
+    var matchedSlotNumber: Int = 0
+}
+
+struct OutfitSignature: Equatable {
+    static let binCount = 12
+    var hueBins: [Float]
+    var avgSat: Float
+    var avgVal: Float
+    var faceHue: Float = -1
+    var faceSat: Float = -1
+    var faceVal: Float = -1
+
+    var hasFaceZone: Bool { faceVal >= 0 && faceSat >= 0 && faceHue >= 0 }
+
+    func toCompactString() -> String {
+        let bins = hueBins.map { String(format: "%.3f", $0) }.joined(separator: ",")
+        let base = "\(bins)|\(String(format: "%.3f", avgSat))|\(String(format: "%.3f", avgVal))"
+        if hasFaceZone {
+            return "\(base)|\(String(format: "%.1f", faceHue))|\(String(format: "%.3f", faceSat))|\(String(format: "%.3f", faceVal))"
+        }
+        return base
+    }
+
+    static func fromCompactString(_ raw: String) -> OutfitSignature? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let parts = trimmed.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count == 3 || parts.count == 6 else { return nil }
+        let bins = parts[0].split(separator: ",").compactMap { Float($0) }
+        guard bins.count == binCount,
+              let sat = Float(parts[1]),
+              let val = Float(parts[2]) else { return nil }
+        let clampedSat = min(1, max(0, sat))
+        let clampedVal = min(1, max(0, val))
+        if parts.count == 6,
+           let fHue = Float(parts[3]),
+           let fSat = Float(parts[4]),
+           let fVal = Float(parts[5]) {
+            return OutfitSignature(
+                hueBins: bins,
+                avgSat: clampedSat,
+                avgVal: clampedVal,
+                faceHue: min(360, max(0, fHue)),
+                faceSat: min(1, max(0, fSat)),
+                faceVal: min(1, max(0, fVal))
+            )
+        }
+        return OutfitSignature(hueBins: bins, avgSat: clampedSat, avgVal: clampedVal)
+    }
+
+    var dominantPreviewColor: Color {
+        if avgSat < 0.16 {
+            let v = Double(min(0.94, max(0.11, avgVal)))
+            return Color(red: v, green: v, blue: v)
+        }
+        var maxIdx = 0
+        var maxVal: Float = -1
+        for (i, b) in hueBins.enumerated() where b > maxVal {
+            maxVal = b
+            maxIdx = i
+        }
+        let hueDeg = Double(maxIdx) * 30.0 + 15.0
+        return Color(
+            hue: hueDeg / 360.0,
+            saturation: Double(min(1, max(0.25, avgSat))),
+            brightness: Double(min(1, max(0.30, avgVal)))
+        )
+    }
+
+    static func computeOutfitSimilarity(_ a: OutfitSignature, _ b: OutfitSignature) -> Float {
+        guard a.hueBins.count == b.hueBins.count, !a.hueBins.isEmpty else { return 0 }
+        var dot: Float = 0
+        var magA: Float = 0
+        var magB: Float = 0
+        for i in a.hueBins.indices {
+            let va = a.hueBins[i]
+            let vb = b.hueBins[i]
+            dot += va * vb
+            magA += va * va
+            magB += vb * vb
+        }
+        let histSim: Float = (magA > 1e-5 && magB > 1e-5) ? min(1, max(0, dot / (sqrt(magA) * sqrt(magB)))) : 0
+        let satSim = min(1, max(0, 1 - abs(a.avgSat - b.avgSat) * 1.15))
+        let valSim = min(1, max(0, 1 - abs(a.avgVal - b.avgVal) * 1.10))
+
+        let aNeutral = a.avgSat < 0.22
+        let bNeutral = b.avgSat < 0.22
+        let outfitSim: Float
+        if aNeutral && bNeutral {
+            let strictVal = min(1, max(0, 1 - abs(a.avgVal - b.avgVal) * 1.35))
+            outfitSim = min(1, max(0, strictVal * 0.88 + satSim * 0.12))
+        } else if aNeutral != bNeutral {
+            outfitSim = min(1, max(0, (histSim * 0.35 + satSim * 0.45 + valSim * 0.20) * 0.65))
+        } else {
+            outfitSim = min(1, max(0, histSim * 0.72 + satSim * 0.14 + valSim * 0.14))
+        }
+
+        if a.hasFaceZone && b.hasFaceZone {
+            let fValSim = min(1, max(0, 1 - abs(a.faceVal - b.faceVal) * 1.35))
+            let fSatSim = min(1, max(0, 1 - abs(a.faceSat - b.faceSat) * 1.45))
+            let rawHueDiff = abs(a.faceHue - b.faceHue)
+            let hueDist = min(rawHueDiff, 360 - rawHueDiff) / 180
+            let fHueSim = min(1, max(0, 1 - hueDist * 1.6))
+            let faceSim = min(1, max(0, fValSim * 0.45 + fSatSim * 0.25 + fHueSim * 0.30))
+            return min(1, max(0, outfitSim * 0.72 + faceSim * 0.28))
+        }
+        return outfitSim
+    }
+
+    static func computeOppositeHeadingScore(myHeadingDeg: Float, enemyHeadingDeg: Float) -> Float {
+        let expectedOpposite = (myHeadingDeg + 180).truncatingRemainder(dividingBy: 360)
+        var diff = abs(enemyHeadingDeg - expectedOpposite).truncatingRemainder(dividingBy: 360)
+        if diff > 180 { diff = 360 - diff }
+        return min(1, max(0, 1 - diff / 180))
+    }
+
+    static func matchSpectrumAndBearing(
+        liveSignature: OutfitSignature?,
+        myHeadingDeg: Float,
+        candidates: [PlayerState]
+    ) -> (targetId: String, slotNumber: Int, confidence: Float)? {
+        guard !candidates.isEmpty else { return nil }
+        if candidates.count == 1, let only = candidates.first {
+            return (only.id, only.slotNumber, 1.0)
+        }
+        let anyStored = candidates.contains { fromCompactString($0.outfitSigCompact) != nil }
+        var best: PlayerState?
+        var bestScore: Float = -1
+
+        for p in candidates {
+            let stored = fromCompactString(p.outfitSigCompact)
+            let outfitScore: Float
+            if let live = liveSignature, let st = stored {
+                outfitScore = computeOutfitSimilarity(live, st)
+            } else if liveSignature != nil && anyStored {
+                outfitScore = 0.30
+            } else {
+                outfitScore = 0.50
+            }
+            let bearingScore = computeOppositeHeadingScore(myHeadingDeg: myHeadingDeg, enemyHeadingDeg: p.headingDeg)
+            let totalScore = (liveSignature != nil && anyStored) ? (outfitScore * 0.90 + bearingScore * 0.10) : bearingScore
+            if totalScore > bestScore {
+                bestScore = totalScore
+                best = p
+            }
+        }
+        guard let winner = best else { return nil }
+        return (winner.id, winner.slotNumber, min(1, max(0, bestScore)))
+    }
+}
+
+enum SlotBadgeColors {
+    static let palette: [Color] = [
+        Color(hex: 0x00F0FF),
+        Color(hex: 0xFF2A6D),
+        Color(hex: 0x00E676),
+        Color(hex: 0xFFB800),
+        Color(hex: 0x9D4EDD),
+        Color(hex: 0xFF6B00),
+        Color(hex: 0x2979FF),
+        Color(hex: 0xFFEA00)
+    ]
+
+    static func color(for slotNumber: Int) -> Color {
+        let idx = max(0, slotNumber - 1) % palette.count
+        return palette[idx]
+    }
+}
+
 // MARK: - Persistent App Store (Matches Android GameUiState + GamePreferences)
 
 final class GameStore: ObservableObject {
@@ -668,6 +875,15 @@ final class GameStore: ObservableObject {
     @Published var cameraEnabled: Bool = true
     @Published var gyroAimEnabled: Bool = true
     @Published var lowPowerMode: Bool = false
+
+    // Identity Capture & Real-Person Vision Tracking
+    @Published var myOutfitSigCompact: String = ""
+    @Published var outfitCaptured: Bool = false
+    @Published var showIdentityScanner: Bool = false
+    @Published var identityCaptureMode: IdentityCaptureMode = .faceAndOutfit
+    @Published var personSight: PersonSightResult = PersonSightResult()
+    @Published var aimedLanEnemyId: String? = nil
+    @Published var aimedLanSlotNumber: Int = 0
 
     // Battle HUD
     @Published var ammoInMag: Int = 17

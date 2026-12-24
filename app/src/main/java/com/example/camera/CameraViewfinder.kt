@@ -462,7 +462,7 @@ private fun evaluatePoseAgainstReticle(
     ).copy(liveOutfitSigCompact = liveOutfitSigCompact)
 }
 
-private fun computePoseFrameRegions(
+fun computePoseFrameRegions(
     pose: Pose,
     frameWidth: Int,
     frameHeight: Int
@@ -490,20 +490,23 @@ private fun computePoseFrameRegions(
 
     val headCx = nose?.let(::nx) ?: centerX
     val headCy = nose?.let(::ny) ?: (shY - shWidth * 0.55f)
-    val headHalf = (shWidth * 0.38f).coerceIn(0.05f, 0.18f)
+    val headHalf = (shWidth * 0.32f).coerceIn(0.04f, 0.16f)
     val headRegion = HybridTrackingEngine.NormalizedRegion(
         left = (headCx - headHalf).coerceIn(0.02f, 0.90f),
-        top = (headCy - headHalf * 1.05f).coerceIn(0.02f, 0.88f),
+        top = (headCy - headHalf * 0.95f).coerceIn(0.02f, 0.88f),
         right = (headCx + headHalf).coerceIn(0.08f, 0.98f),
-        bottom = (headCy + headHalf * 0.95f).coerceIn(0.08f, 0.96f)
+        bottom = (headCy + headHalf * 0.90f).coerceIn(0.08f, 0.96f)
     )
 
-    val torsoHalfW = (shWidth * 0.45f).coerceIn(0.07f, 0.28f)
+    // تضييق منطقة الصدر/القميص داخل الكتفين لتجنب التقاط الجدار أو الذراعين خلف اللاعب
+    val torsoHalfW = (shWidth * 0.30f).coerceIn(0.05f, 0.22f)
+    val torsoTop = (shY + shWidth * 0.14f).coerceIn(0.05f, 0.90f)
+    val torsoBottom = minOf(hipY, shY + shWidth * 1.15f).coerceIn((torsoTop + 0.06f).coerceAtMost(0.96f), 0.98f)
     val torsoRegion = HybridTrackingEngine.NormalizedRegion(
         left = (centerX - torsoHalfW).coerceIn(0.02f, 0.90f),
-        top = (shY + 0.01f).coerceIn(0.05f, 0.90f),
+        top = torsoTop,
         right = (centerX + torsoHalfW).coerceIn(0.08f, 0.98f),
-        bottom = hipY.coerceIn((shY + 0.08f).coerceAtMost(0.96f), 0.98f)
+        bottom = torsoBottom
     )
     return headRegion to torsoRegion
 }

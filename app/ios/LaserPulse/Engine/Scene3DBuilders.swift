@@ -256,34 +256,49 @@ enum Scene3DBuilders {
             rig.recoilPivot.addChildNode(rig.charmNode)
         }
 
-        // 10) Muzzle Anchor, Cross Flash & Light
+        // 10) Muzzle Anchor, Multi-Ray Additive Star Flash & Light
         rig.muzzleNode.position = SCNVector3(Float(0), Float(dims.h * 0.16), muzzleZ - Float(0.03))
         rig.recoilPivot.addChildNode(rig.muzzleNode)
 
         let flashMat = SCNMaterial()
         flashMat.lightingModel = .constant
-        flashMat.diffuse.contents = UIColor(hex: beamHex, alpha: 0.95)
+        flashMat.diffuse.contents = UIColor(hex: beamHex, alpha: 0.96)
         flashMat.emission.contents = UIColor.white
         flashMat.blendMode = .add
         flashMat.isDoubleSided = true
 
-        let fPlane1 = SCNNode(geometry: SCNPlane(width: 0.16, height: 0.16))
-        fPlane1.geometry?.materials = [flashMat]
-        let fPlane2 = SCNNode(geometry: SCNPlane(width: 0.16, height: 0.16))
-        fPlane2.geometry?.materials = [flashMat]
-        fPlane2.eulerAngles = SCNVector3(Float(0), Float.pi / 2, Float(0))
-        let fPlane3 = SCNNode(geometry: SCNSphere(radius: 0.032))
-        fPlane3.geometry?.materials = [flashMat]
-        rig.muzzleFlashNode.addChildNode(fPlane1)
-        rig.muzzleFlashNode.addChildNode(fPlane2)
-        rig.muzzleFlashNode.addChildNode(fPlane3)
+        let auraMat = SCNMaterial()
+        auraMat.lightingModel = .constant
+        auraMat.diffuse.contents = UIColor(hex: beamHex, alpha: 0.70)
+        auraMat.emission.contents = UIColor(hex: beamHex)
+        auraMat.blendMode = .add
+        auraMat.isDoubleSided = true
+
+        for rotZ in [Float(0), Float.pi / 4, -Float.pi / 4] {
+            let ray = SCNNode(geometry: SCNPlane(width: 0.18, height: 0.045))
+            ray.geometry?.materials = [flashMat]
+            ray.eulerAngles = SCNVector3(Float(0), Float(0), rotZ)
+            rig.muzzleFlashNode.addChildNode(ray)
+        }
+        let fSide = SCNNode(geometry: SCNPlane(width: 0.16, height: 0.14))
+        fSide.geometry?.materials = [auraMat]
+        fSide.eulerAngles = SCNVector3(Float(0), Float.pi / 2, Float(0))
+        let fCore = SCNNode(geometry: SCNSphere(radius: 0.034))
+        fCore.geometry?.materials = [flashMat]
+        let fRing = SCNNode(geometry: SCNTorus(ringRadius: 0.052, pipeRadius: 0.005))
+        fRing.geometry?.materials = [auraMat]
+        fRing.eulerAngles = SCNVector3(Float.pi / 2, Float(0), Float(0))
+
+        rig.muzzleFlashNode.addChildNode(fSide)
+        rig.muzzleFlashNode.addChildNode(fCore)
+        rig.muzzleFlashNode.addChildNode(fRing)
         rig.muzzleFlashNode.opacity = 0
         rig.muzzleNode.addChildNode(rig.muzzleFlashNode)
 
         rig.muzzleLight.type = .omni
         rig.muzzleLight.color = UIColor(hex: beamHex)
         rig.muzzleLight.intensity = 0
-        rig.muzzleLight.attenuationEndDistance = 2.0
+        rig.muzzleLight.attenuationEndDistance = 2.6
         rig.muzzleNode.light = rig.muzzleLight
 
         // 11) Tactical Armored First-Person Hand & Foregrip System (in live AR battle only)

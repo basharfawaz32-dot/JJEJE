@@ -49,6 +49,11 @@ private struct RootContainerView: View {
                 SettingsView(store: store)
             }
 
+            if store.showIdentityScanner {
+                PlayerIdentityCaptureModalView(store: store, lan: lan)
+                    .transition(.opacity)
+            }
+
             // Toast Overlay
             if let toast = store.toastMessage {
                 VStack {
@@ -82,6 +87,9 @@ private struct RootContainerView: View {
             store.flashCharges = 2
             store.cooldownCharges = 2
             store.ammoInMag = store.selectedBlaster.magazineSize
+            store.personSight = PersonSightResult()
+            store.aimedLanEnemyId = nil
+            store.aimedLanSlotNumber = 0
             store.countdownValue = countdown
             store.screen = .lanBattle
             if countdown > 0 {
@@ -97,8 +105,11 @@ private struct RootContainerView: View {
         }
 
         lan.onCombatEvent = { evt in
-            let kind = evt["kind"] as? String ?? ""
-            if kind == "FLASH" {
+            let rawKind = ((evt["event"] as? String) ?? (evt["kind"] as? String) ?? "").uppercased()
+            let isFlash = rawKind == "FLASH" || (rawKind == "POWERUP" && (evt["powerUp"] as? String) == PowerUpType.flashBang.rawValue)
+            let isElim = rawKind == "ELIM" || rawKind == "KILL"
+            let isHit = rawKind == "HIT"
+            if isFlash {
                 let senderId = evt["senderId"] as? String ?? ""
                 let senderName = evt["senderName"] as? String ?? "خصم"
                 if senderId != store.playerId {
@@ -109,7 +120,7 @@ private struct RootContainerView: View {
                         store.flashedByEnemyAlpha = 0
                     }
                 }
-            } else if kind == "HIT" || kind == "ELIM" {
+            } else if isHit || isElim {
                 let targetId = evt["targetId"] as? String ?? ""
                 let shooterId = evt["shooterId"] as? String ?? ""
                 let shooterName = evt["shooterName"] as? String ?? "لاعب"
@@ -121,13 +132,13 @@ private struct RootContainerView: View {
                     withAnimation(.easeOut(duration: 0.35)) { store.damageFlashAlpha = 0 }
                 }
                 if shooterId == store.playerId {
-                    if kind == "ELIM" {
+                    if isElim {
                         SoundEngine.shared.playElimination()
                     } else {
                         SoundEngine.shared.playHitConfirm()
                     }
                 }
-                if kind == "ELIM" {
+                if isElim {
                     store.pushKillFeed("\(shooterName) أقصى \(targetName)!", color: Color(hex: 0xF5B700))
                 }
             }

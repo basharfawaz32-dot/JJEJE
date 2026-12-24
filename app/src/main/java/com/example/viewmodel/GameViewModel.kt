@@ -583,6 +583,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         _uiState.update { it.copy(showIdentityScanner = false) }
     }
 
+    fun setIdentityCaptureMode(mode: com.example.tracking.IdentityCaptureMode) {
+        soundEngine.playUiClick()
+        _uiState.update { it.copy(identityCaptureMode = mode) }
+    }
+
     /**
      * اختبار النبضة التكتيكية لمعايرة رقم اللاعب ولونه ومستشعر الوميض/الصوت في الغرفة.
      */
@@ -600,7 +605,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
     }
 
     /**
-     * يحفظ بصمة الوجه والملابس للاعب (المُلتقطة من شاشة الكاميرا قبل بدء القيم) ويزامنها عبر الشبكة المحلية!
+     * يحفظ بصمة التعريف للاعب (الوجه+الملابس أو الملابس فقط) ويزامنها عبر الشبكة المحلية!
      */
     fun captureOutfitSignature(explicitSig: String? = null) {
         val sig = (explicitSig ?: _uiState.value.latestLiveOutfitSig).trim()
@@ -610,6 +615,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         }
         val s = _uiState.value
         val mySlot = s.localLanPlayer?.slotNumber ?: 1
+        val parsed = com.example.tracking.OutfitSignature.fromCompactString(sig)
         soundEngine.playUiConfirm()
         val updatedPlayers = s.lanPlayers.map { p ->
             if (p.id == s.playerId) p.copy(outfitSigCompact = sig) else p
@@ -627,14 +633,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
         } else if (s.isConnectedToHost) {
             lanManager.sendOutfitSigToHost(sig)
         }
-        showToast("تم حفظ بصمة الوجه والملابس للاعب #$mySlot ✓")
+        val label = if (parsed?.hasFaceZone == true) "بصمة الوجه والملابس" else "بصمة الملابس فقط"
+        showToast("تم حفظ $label للاعب #$mySlot ✓")
     }
 
     /**
      * محرك تحديد الهوية والمانع الصارم لاختراق الجدران أو إصابة أشخاص غير لاعبين:
      * 1) يرفض أي هدف إذا كان الحاجز مرفوعاً أو وضوح الشخص أقل من 0.45.
      * 2) في أنماط الفرق (2 ضد 2 / 3 ضد 3) يستبعد الزملاء تماماً.
-     * 3) يتأكد أن الهدف لاعب مسجّل وحي داخل القائمة الحالية للغرفة فقط.
+     * 3) يتأكد أن الهدف لاعب مسجّل وحي داخل القائمة الحالية للغرفة باستخدام بصمة الملابس/الوجه مباشرة دون تخمين لوني عشوائي.
      */
     private fun resolveRealCameraTarget(state: GameUiState, sight: PersonSightResult): Pair<String, Int>? {
         val localTeam = state.localLanPlayer?.team
@@ -676,18 +683,31 @@ class GameViewModel(application: Application) : AndroidViewModel(application),
             return null
         }
 
-        val colorFiltered = sight.detectedTeamColor?.let { t ->
-            if (state.matchConfig.mode.isTeamMode) enemies.filter { it.team == t } else emptyList()
-        }.orEmpty()
-        val pool = if (colorFiltered.isNotEmpty()) colorFiltered else enemies
-
         val liveSig = com.example.tracking.OutfitSignature.fromCompactString(sight.liveOutfitSigCompact)
         val myHeadingDeg = ((Math.toDegrees(state.roomYaw.toDouble()).toFloat() % 360f) + 360f) % 360f
         val matched = HybridTrackingEngine.matchSpectrumAndBearing(
             liveTorsoSignature = liveSig,
             myHeadingDeg = myHeadingDeg,
-            candidates = pool
+            candidates = enemies
         ) ?: return null
+
+        // تثبيت ناعم لمنع اهتزاز رقم اللاعب بين الإطارات المتتالية عند ثبات التصويب
+        val prevLockedId = state.aimedLanEnemyId
+        if (prevLockedId != null && prevLockedId != matched.targetPlayerId) {
+            val prevPlayer = enemies.find { it.id == prevLockedId }
+            val prevStored = prevPlayer?.let { com.example.tracking.OutfitSignature.fromCompactString(it.outfitSigCompact) }
+            if (prevPlayer != null && liveSig != null && prevStored != null) {
+                val prevOutfitScore = HybridTrackingEngine.computeOutfitSimilarity(liveSig, prevStored)
+                val matchedPlayer = enemies.find { it.id == matched.targetPlayerId }
+                val matchedStored = matchedPlayer?.let { com.example.tracking.OutfitSignature.fromCompactString(it.outfitSigCompact) }
+                val newOutfitScore = if (matchedStored != null) {
+                    HybridTrackingEngine.computeOutfitSimilarity(liveSig, matchedStored)
+                } else 0.30f
+                if ((newOutfitScore - prevOutfitScore) < 0.08f) {
+                    return prevPlayer.id to prevPlayer.slotNumber
+                }
+            }
+        }
         return matched.targetPlayerId to matched.slotNumber
     }
 

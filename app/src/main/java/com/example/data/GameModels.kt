@@ -600,6 +600,7 @@ data class GameUiState(
     val hitBeaconAlpha: Float = 0f,
     val outfitCaptured: Boolean = false,
     val showIdentityScanner: Boolean = false,
+    val identityCaptureMode: com.example.tracking.IdentityCaptureMode = com.example.tracking.IdentityCaptureMode.FACE_AND_OUTFIT,
     val myOutfitSigCompact: String = "",
     val latestLiveOutfitSig: String = "",
     val lBucks: Int = 0,

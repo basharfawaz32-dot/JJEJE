@@ -105,6 +105,24 @@ struct HostLobbyView: View {
                                         BroadcastTagPill(text: "ARKit 360°", backgroundColor: LWPalette.hudInk, contentColor: LWPalette.tungstenGoldBright)
                                     }
 
+                                    let hasCaptured = !(lan.players.first(where: { $0.id == store.playerId })?.outfitSigCompact.isEmpty ?? true) || store.outfitCaptured
+                                    Button {
+                                        SoundEngine.shared.playUiClick()
+                                        store.showIdentityScanner = true
+                                    } label: {
+                                        HStack(spacing: 8) {
+                                            Image(systemName: hasCaptured ? "checkmark.circle.fill" : "camera.fill")
+                                                .font(.system(size: 16, weight: .bold))
+                                            Text(hasCaptured ? "تم حفظ بصمة التعرّف ✓ (تحديث)" : "تصوير الهوية أو الملابس للتعرّف")
+                                                .font(LWFont.alexandria(12, weight: .black))
+                                        }
+                                        .foregroundColor(hasCaptured ? pal.tacticalGreen : pal.tungstenGold)
+                                        .frame(maxWidth: .infinity, minHeight: 48)
+                                        .background(RoundedRectangle(cornerRadius: 12).fill(hasCaptured ? pal.tacticalGreen.opacity(0.20) : pal.studioPanel))
+                                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(hasCaptured ? pal.tacticalGreen : pal.tungstenGold.opacity(0.75), lineWidth: 1.2))
+                                    }
+                                    .buttonStyle(.plain)
+
                                     ScrollView {
                                         VStack(spacing: 6) {
                                             ForEach(lan.players) { p in
@@ -126,6 +144,7 @@ struct HostLobbyView: View {
                                                         }
                                                     }
                                                     Spacer()
+                                                    PlayerIdentityBadgeView(outfitSigCompact: p.outfitSigCompact)
                                                     if p.id == store.playerId && lan.config.mode.isTeamMode {
                                                         Button {
                                                             SoundEngine.shared.playUiClick()
@@ -321,6 +340,25 @@ struct JoinLobbyView: View {
                                     lan.joinRoom(ip: manualIp, store: store)
                                 }
 
+                                let hasCaptured = !(lan.players.first(where: { $0.id == store.playerId })?.outfitSigCompact.isEmpty ?? true) || store.outfitCaptured
+                                Button {
+                                    SoundEngine.shared.playUiClick()
+                                    store.showIdentityScanner = true
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: hasCaptured ? "checkmark.circle.fill" : "camera.fill")
+                                            .font(.system(size: 14, weight: .bold))
+                                        Text(hasCaptured ? "تم حفظ بصمة التعرّف ✓ (تحديث)" : "تصوير الهوية أو الملابس للتعرّف")
+                                            .font(LWFont.alexandria(11, weight: .black))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundColor(hasCaptured ? pal.tacticalGreen : pal.tungstenGold)
+                                    .frame(maxWidth: .infinity, minHeight: 48)
+                                    .background(RoundedRectangle(cornerRadius: 10).fill(hasCaptured ? pal.tacticalGreen.opacity(0.20) : pal.studioPanel))
+                                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(hasCaptured ? pal.tacticalGreen : pal.tungstenGold.opacity(0.75), lineWidth: 1.2))
+                                }
+                                .buttonStyle(.plain)
+
                                 if lan.isConnecting {
                                     HStack(spacing: 8) {
                                         ProgressView()
@@ -338,25 +376,45 @@ struct JoinLobbyView: View {
 
                                 if lan.isConnectedToHost {
                                     LWCard(accent: pal.tacticalGreen, padding: 8) {
-                                        HStack {
-                                            Text("متصل بالغرفة: \(lan.roomCode)")
-                                                .font(LWFont.alexandria(12, weight: .bold))
-                                                .foregroundColor(pal.tacticalGreen)
-                                            Spacer()
-                                            if lan.config.mode.isTeamMode {
-                                                Button("تبديل الفريق") {
-                                                    SoundEngine.shared.playUiClick()
-                                                    lan.toggleLocalTeam()
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            HStack {
+                                                Text("متصل: \(lan.roomCode) (\(lan.players.count)/\(lan.config.maxPlayers))")
+                                                    .font(LWFont.alexandria(11, weight: .bold))
+                                                    .foregroundColor(pal.tacticalGreen)
+                                                Spacer()
+                                                if lan.config.mode.isTeamMode {
+                                                    Button("تبديل الفريق") {
+                                                        SoundEngine.shared.playUiClick()
+                                                        lan.toggleLocalTeam()
+                                                    }
+                                                    .font(LWFont.cairo(10, weight: .bold))
                                                 }
-                                                    .font(LWFont.cairo(11, weight: .bold))
                                             }
+                                            ScrollView {
+                                                VStack(spacing: 4) {
+                                                    ForEach(lan.players) { p in
+                                                        HStack(spacing: 6) {
+                                                            Text("#\(p.slotNumber)")
+                                                                .font(LWFont.chakra(10, weight: .bold))
+                                                                .foregroundColor(p.team.color)
+                                                            Text(p.isHost ? "\(p.name) (المضيف)" : p.name)
+                                                                .font(LWFont.cairo(10, weight: .bold))
+                                                                .foregroundColor(pal.studioInk)
+                                                                .lineLimit(1)
+                                                            Spacer()
+                                                            PlayerIdentityBadgeView(outfitSigCompact: p.outfitSigCompact)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            .frame(maxHeight: 92)
                                         }
                                     }
                                 }
                                 Spacer(minLength: 0)
                             }
                         }
-                        .frame(width: isTablet ? 310 : 265)
+                        .frame(width: isTablet ? 320 : 275)
                     }
                     .padding(.horizontal, isTablet ? 24 : 14)
                     .padding(.vertical, 10)
@@ -384,9 +442,25 @@ struct LanBattleView: View {
         }
     }
 
+    private var isHeadshotLock: Bool {
+        store.personSight.status == .headLocked
+    }
+
+    private var isBodyLock: Bool {
+        store.personSight.status == .bodyLocked
+    }
+
+    private var isBlockedByCover: Bool {
+        store.personSight.status == .blockedCover
+    }
+
+    private var isTargetLocked: Bool {
+        isHeadshotLock || isBodyLock
+    }
+
     var body: some View {
         ZStack {
-            // Live ARKit Camera + First-Person Armored Hands & 3D Blaster
+            // Live ARKit Camera + Vision Real-Person Pose/Outfit Tracking + 3D Blaster
             ArLanBattleView(
                 blaster: store.selectedBlaster,
                 customization: store.customization,
@@ -395,15 +469,94 @@ struct LanBattleView: View {
                 isAds: store.isAds,
                 inspectActive: store.inspectActive,
                 isReloading: store.isReloading,
-                controller: battleCtrl
+                controller: battleCtrl,
+                onPersonSightUpdated: { sight in
+                    handlePersonSightUpdate(sight)
+                }
             )
             .ignoresSafeArea()
 
-            Circle()
-                .stroke(store.isAds ? Color(hex: 0xF5B700) : Color.white.opacity(0.85), lineWidth: store.isAds ? 2 : 1.4)
-                .frame(width: store.isAds ? 22 : 30, height: store.isAds ? 22 : 30)
-                .overlay(Circle().fill(store.selectedBlaster.bulletColor).frame(width: 5, height: 5))
+            // Real-Person Corner Tracking Brackets + Slot Number Badge (No Fake Player Names)
+            if store.cameraEnabled && store.personSight.hasBox {
+                GeometryReader { geo in
+                    let sight = store.personSight
+                    let left = CGFloat(sight.boxLeftNorm) * geo.size.width
+                    let top = CGFloat(sight.boxTopNorm) * geo.size.height
+                    let right = CGFloat(sight.boxRightNorm) * geo.size.width
+                    let bottom = CGFloat(sight.boxBottomNorm) * geo.size.height
+                    let boxColor: Color = {
+                        switch sight.status {
+                        case .headLocked: return Color(hex: 0xFFD166)
+                        case .bodyLocked: return Color(hex: 0xFF3B30)
+                        case .blockedCover: return Color(hex: 0xF5B700)
+                        case .noTarget: return Color(hex: 0x00E5FF).opacity(0.55)
+                        }
+                    }()
+                    let corner = min(34, max(14, (right - left) * 0.22))
+
+                    Path { path in
+                        path.move(to: CGPoint(x: left, y: top + corner))
+                        path.addLine(to: CGPoint(x: left, y: top))
+                        path.addLine(to: CGPoint(x: left + corner, y: top))
+
+                        path.move(to: CGPoint(x: right - corner, y: top))
+                        path.addLine(to: CGPoint(x: right, y: top))
+                        path.addLine(to: CGPoint(x: right, y: top + corner))
+
+                        path.move(to: CGPoint(x: left, y: bottom - corner))
+                        path.addLine(to: CGPoint(x: left, y: bottom))
+                        path.addLine(to: CGPoint(x: left + corner, y: bottom))
+
+                        path.move(to: CGPoint(x: right - corner, y: bottom))
+                        path.addLine(to: CGPoint(x: right, y: bottom))
+                        path.addLine(to: CGPoint(x: right, y: bottom - corner))
+                    }
+                    .stroke(boxColor, style: StrokeStyle(lineWidth: isTargetLocked ? 3.2 : 2.0, lineCap: .round))
+
+                    if store.aimedLanSlotNumber > 0 {
+                        let slotCol = SlotBadgeColors.color(for: store.aimedLanSlotNumber)
+                        Text("#\(store.aimedLanSlotNumber)")
+                            .font(LWFont.chakra(14, weight: .black))
+                            .foregroundColor(slotCol)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Color.black.opacity(0.88))
+                            .clipShape(ChamferedRectShape(cut: 4))
+                            .overlay(ChamferedRectShape(cut: 4).stroke(slotCol, lineWidth: 1.5))
+                            .position(
+                                x: min(geo.size.width - 36, max(28, left + 22)),
+                                y: min(geo.size.height - 24, max(24, top - 12))
+                            )
+                    }
+                }
                 .allowsHitTesting(false)
+            }
+
+            // Center Tactical Reticle + Hit Marker X
+            ZStack {
+                Circle()
+                    .stroke(
+                        isTargetLocked ? Color(hex: 0xFF3B30) : (isBlockedByCover ? Color(hex: 0xF5B700) : (store.isAds ? Color(hex: 0xF5B700) : Color.white.opacity(0.88))),
+                        lineWidth: (store.isAds || isTargetLocked) ? 2.2 : 1.4
+                    )
+                    .frame(width: store.isAds ? 22 : 30, height: store.isAds ? 22 : 30)
+                    .overlay(Circle().fill(isTargetLocked ? Color(hex: 0xFF3B30) : store.selectedBlaster.bulletColor).frame(width: 5, height: 5))
+
+                if store.hitMarkerAlpha > 0.01 {
+                    Path { p in
+                        let gap: CGFloat = 6
+                        let len: CGFloat = 15
+                        p.move(to: CGPoint(x: -len, y: -len)); p.addLine(to: CGPoint(x: -gap, y: -gap))
+                        p.move(to: CGPoint(x: len, y: -len));  p.addLine(to: CGPoint(x: gap, y: -gap))
+                        p.move(to: CGPoint(x: -len, y: len));  p.addLine(to: CGPoint(x: -gap, y: gap))
+                        p.move(to: CGPoint(x: len, y: len));   p.addLine(to: CGPoint(x: gap, y: gap))
+                    }
+                    .stroke(isHeadshotLock ? Color(hex: 0xFFD166) : Color(hex: 0xFF3B30), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                    .frame(width: 34, height: 34)
+                    .opacity(store.hitMarkerAlpha)
+                }
+            }
+            .allowsHitTesting(false)
 
             if store.damageFlashAlpha > 0.01 {
                 Color.red.opacity(store.damageFlashAlpha * 0.42).ignoresSafeArea().allowsHitTesting(false)
@@ -469,7 +622,46 @@ struct LanBattleView: View {
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
 
-                if !enemyPlayers.isEmpty {
+                // Live Sight / Cover Status Banner
+                Group {
+                    if !store.cameraEnabled {
+                        Text("فعّل الكاميرا للتصويب على الخصوم الحقيقيين في الغرفة")
+                            .font(LWFont.cairo(11, weight: .bold))
+                            .foregroundColor(Color(hex: 0xF5B700))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 5)
+                            .background(Color.black.opacity(0.84))
+                            .clipShape(ChamferedRectShape(cut: 5))
+                    } else if isBlockedByCover {
+                        Text("محجوب بحاجز — الطلقات تُصدّ!")
+                            .font(LWFont.cairo(11, weight: .black))
+                            .foregroundColor(Color(hex: 0xF5B700))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 5)
+                            .background(Color.black.opacity(0.88))
+                            .clipShape(ChamferedRectShape(cut: 5))
+                            .overlay(ChamferedRectShape(cut: 5).stroke(Color(hex: 0xF5B700), lineWidth: 1.2))
+                    } else if isHeadshotLock {
+                        Text("تصويب رأس — ضرر مضاعف!")
+                            .font(LWFont.cairo(11, weight: .black))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 4)
+                            .background(Color(hex: 0xFF3B30))
+                            .clipShape(Capsule())
+                    } else if isBodyLock {
+                        Text("خصم مكشوف — أطلق!")
+                            .font(LWFont.cairo(11, weight: .black))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 4)
+                            .background(Color(hex: 0xFF3B30))
+                            .clipShape(Capsule())
+                    }
+                }
+
+                // Manual fallback selector ONLY when camera is disabled
+                if !store.cameraEnabled && !enemyPlayers.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach(enemyPlayers) { enemy in
@@ -575,6 +767,52 @@ struct LanBattleView: View {
         }
     }
 
+    private func handlePersonSightUpdate(_ sight: PersonSightResult) {
+        let activeEnemies = enemyPlayers.filter { !$0.isEliminated }
+        guard !activeEnemies.isEmpty,
+              sight.status == .bodyLocked || sight.status == .headLocked,
+              sight.visibilityScore >= 0.40 else {
+            store.personSight = sight
+            store.aimedLanEnemyId = nil
+            store.aimedLanSlotNumber = 0
+            return
+        }
+
+        let liveSig = OutfitSignature.fromCompactString(sight.liveOutfitSigCompact)
+        guard let matched = OutfitSignature.matchSpectrumAndBearing(
+            liveSignature: liveSig,
+            myHeadingDeg: 0,
+            candidates: activeEnemies
+        ) else {
+            store.personSight = sight
+            store.aimedLanEnemyId = nil
+            store.aimedLanSlotNumber = 0
+            return
+        }
+
+        // تثبيت ناعم لمنع تذبذب رقم اللاعب بين الإطارات المتتالية
+        var finalTarget = matched.targetId
+        var finalSlot = matched.slotNumber
+        if let prevId = store.aimedLanEnemyId, prevId != matched.targetId,
+           let prevEnemy = activeEnemies.first(where: { $0.id == prevId }),
+           let live = liveSig,
+           let prevStored = OutfitSignature.fromCompactString(prevEnemy.outfitSigCompact) {
+            let prevScore = OutfitSignature.computeOutfitSimilarity(live, prevStored)
+            let newStored = activeEnemies.first(where: { $0.id == matched.targetId }).flatMap { OutfitSignature.fromCompactString($0.outfitSigCompact) }
+            let newScore: Float = newStored.map { OutfitSignature.computeOutfitSimilarity(live, $0) } ?? 0.30
+            if (newScore - prevScore) < 0.08 {
+                finalTarget = prevEnemy.id
+                finalSlot = prevEnemy.slotNumber
+            }
+        }
+
+        var updated = sight
+        updated.matchedSlotNumber = finalSlot
+        store.personSight = updated
+        store.aimedLanEnemyId = finalTarget
+        store.aimedLanSlotNumber = finalSlot
+    }
+
     private func fireWeapon() {
         guard store.countdownValue == 0, !store.isReloading else { return }
         if store.ammoInMag <= 0 {
@@ -591,8 +829,26 @@ struct LanBattleView: View {
                 SoundEngine.shared.playExplosion()
             }
         }
-        let target = selectedTargetId ?? enemyPlayers.first?.id
-        lan.sendShot(damage: w.damage, targetId: target, colorHex: w.bulletArgB)
+
+        let target: String?
+        let shotDmg: Int
+        if store.cameraEnabled {
+            if isTargetLocked, let lockedId = store.aimedLanEnemyId {
+                target = lockedId
+                shotDmg = isHeadshotLock ? Int((Double(w.damage) * 1.35).rounded()) : w.damage
+                store.hitMarkerAlpha = 1.0
+                withAnimation(.easeOut(duration: 0.18)) {
+                    store.hitMarkerAlpha = 0
+                }
+            } else {
+                target = nil
+                shotDmg = w.damage
+            }
+        } else {
+            target = selectedTargetId ?? enemyPlayers.first?.id
+            shotDmg = w.damage
+        }
+        lan.sendShot(damage: shotDmg, targetId: target, colorHex: w.bulletArgB)
         if store.ammoInMag == 0 { triggerReload() }
     }
 
@@ -748,3 +1004,38 @@ struct MatchResultView: View {
         }
     }
 }
+
+// MARK: - Player Identity Readiness & Swatch Badge
+
+struct PlayerIdentityBadgeView: View {
+    let outfitSigCompact: String
+    @Environment(\.lwPalette) private var pal
+
+    var body: some View {
+        let parsed = OutfitSignature.fromCompactString(outfitSigCompact)
+        if let sig = parsed {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(sig.dominantPreviewColor)
+                    .frame(width: 11, height: 11)
+                    .overlay(Circle().stroke(Color.white, lineWidth: 1))
+                Text("بصمة ✓")
+                    .font(LWFont.cairo(10, weight: .black))
+                    .foregroundColor(pal.tacticalGreen)
+            }
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 8).fill(pal.tacticalGreen.opacity(0.18)))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(pal.tacticalGreen.opacity(0.75), lineWidth: 1))
+        } else {
+            Text("بانتظار التصوير")
+                .font(LWFont.cairo(9, weight: .bold))
+                .foregroundColor(pal.tungstenGold)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: 8).fill(pal.tungstenGold.opacity(0.14)))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(pal.tungstenGold.opacity(0.55), lineWidth: 1))
+        }
+    }
+}
+

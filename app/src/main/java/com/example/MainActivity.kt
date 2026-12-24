@@ -220,6 +220,8 @@ class MainActivity : ComponentActivity() {
                         if (state.showIdentityScanner) {
                             PlayerIdentityCaptureModal(
                                 initialSignatureCompact = state.myOutfitSigCompact,
+                                initialMode = state.identityCaptureMode,
+                                onModeChanged = { viewModel.setIdentityCaptureMode(it) },
                                 onCaptured = { sigCompact -> viewModel.captureOutfitSignature(sigCompact) },
                                 onDismiss = { viewModel.closeIdentityScanner() }
                             )

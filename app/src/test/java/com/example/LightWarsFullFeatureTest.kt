@@ -1600,6 +1600,145 @@ class LightWarsFullFeatureTest {
         assertNotNull("الضغط على التقاط وحفظ البصمة يجب أن يرجع بصمة صالحة", modalCapturedValue)
         assertTrue(com.example.tracking.OutfitSignature.fromCompactString(modalCapturedValue!!) != null)
     }
+
+    @Test
+    fun v4_1_2_outfit_only_mode_omits_face_data_and_matches_accurately() {
+        val engine = com.example.tracking.HybridTrackingEngine
+        val outfitOnlyRed = com.example.tracking.OutfitSignature(
+            hueBins = listOf(0.55f, 0.35f, 0.10f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+            avgSat = 0.72f,
+            avgVal = 0.65f
+        )
+        val compact = outfitOnlyRed.toCompactString()
+        val parsed = com.example.tracking.OutfitSignature.fromCompactString(compact)
+        assertNotNull(parsed)
+        assertFalse("وضع الملابس فقط يجب ألا يحتوي على أي بيانات للوجه", parsed!!.hasFaceZone)
+        assertEquals(3, compact.split("|").size)
+
+        // محاكاة انزياح خفيف في توازن البياض بين الكاميرا الأمامية والخلفية
+        val slightlyShiftedLiveRed = com.example.tracking.OutfitSignature(
+            hueBins = listOf(0.42f, 0.48f, 0.10f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+            avgSat = 0.66f,
+            avgVal = 0.59f,
+            faceHue = 22f,
+            faceSat = 0.34f,
+            faceVal = 0.75f
+        )
+        val blueEnemy = com.example.tracking.OutfitSignature(
+            hueBins = listOf(0f, 0f, 0f, 0f, 0f, 0f, 0.15f, 0.75f, 0.10f, 0f, 0f, 0f),
+            avgSat = 0.70f,
+            avgVal = 0.60f,
+            faceHue = 22f,
+            faceSat = 0.34f,
+            faceVal = 0.75f
+        ).toCompactString()
+        val whiteEnemy = com.example.tracking.OutfitSignature(
+            hueBins = List(12) { 1f / 12f },
+            avgSat = 0.07f,
+            avgVal = 0.90f
+        ).toCompactString()
+
+        // حتى مع تطابق البوصلة المعاكس للخصم الأزرق، يجب أن تتفوق بصمة الملابس بنسبة 90% وتختار اللاعب 1 (الملابس فقط)
+        val candidates = listOf(
+            PlayerState(id = "p_red_outfit_only", name = "أحمد", slotNumber = 1, outfitSigCompact = compact, headingDeg = 0f),
+            PlayerState(id = "p_blue", name = "سالم", slotNumber = 2, outfitSigCompact = blueEnemy, headingDeg = 180f),
+            PlayerState(id = "p_white", name = "فهد", slotNumber = 3, outfitSigCompact = whiteEnemy, headingDeg = 180f)
+        )
+        val result = engine.matchSpectrumAndBearing(
+            liveTorsoSignature = slightlyShiftedLiveRed,
+            myHeadingDeg = 0f,
+            candidates = candidates
+        )
+        assertNotNull(result)
+        assertEquals("p_red_outfit_only", result!!.targetPlayerId)
+        assertEquals(1, result.slotNumber)
+    }
+
+    @Test
+    fun v4_1_2_compose_identity_capture_modal_supports_outfit_only_privacy_mode() {
+        composeTestRule.mainClock.autoAdvance = false
+        var selectedMode: com.example.tracking.IdentityCaptureMode? = null
+        var capturedCompact: String? = null
+        composeTestRule.setContent {
+            LightWarsTheme {
+                com.example.camera.PlayerIdentityCaptureModal(
+                    initialSignatureCompact = "",
+                    initialMode = com.example.tracking.IdentityCaptureMode.FACE_AND_OUTFIT,
+                    onModeChanged = { selectedMode = it },
+                    onCaptured = { capturedCompact = it },
+                    onDismiss = {}
+                )
+            }
+        }
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("capture_mode_face_and_outfit").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("capture_mode_outfit_only").assertIsDisplayed().performClick()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        assertEquals(com.example.tracking.IdentityCaptureMode.OUTFIT_ONLY, selectedMode)
+
+        composeTestRule.onNodeWithTag("capture_identity_confirm_button").assertIsDisplayed().performClick()
+        assertNotNull(capturedCompact)
+        val parsed = com.example.tracking.OutfitSignature.fromCompactString(capturedCompact!!)
+        assertNotNull(parsed)
+        assertFalse("الالتقاط بعد اختيار الملابس فقط يجب أن يزيل بيانات الوجه نهائياً", parsed!!.hasFaceZone)
+    }
+
+    @Test
+    fun v4_1_2_viewmodel_does_not_discard_enemy_by_noisy_center_color() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = GamePreferences(app)
+        prefs.hasCompletedAuthChoice = true
+        val vm = GameViewModel(app)
+        try {
+            vm.hostLocalRoom()
+            vm.updateMatchConfig { it.copy(mode = GameMode.TEAMS_2V2, maxHp = 500) }
+            val mySig = com.example.tracking.OutfitSignature(
+                hueBins = listOf(0.8f, 0.2f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+                avgSat = 0.75f,
+                avgVal = 0.65f
+            ).toCompactString()
+            val enemyGreenSig = com.example.tracking.OutfitSignature(
+                hueBins = listOf(0f, 0f, 0f, 0.1f, 0.8f, 0.1f, 0f, 0f, 0f, 0f, 0f, 0f),
+                avgSat = 0.75f,
+                avgVal = 0.60f
+            ).toCompactString()
+
+            val localId = vm.uiState.value.playerId
+            vm.onServerStateReceived(
+                players = listOf(
+                    PlayerState(id = localId, name = "أنا", slotNumber = 1, team = Team.ALPHA, outfitSigCompact = mySig),
+                    PlayerState(id = "enemy_green", name = "عمر", slotNumber = 2, team = Team.BRAVO, outfitSigCompact = enemyGreenSig)
+                ),
+                config = MatchConfig(mode = GameMode.TEAMS_2V2, maxHp = 500),
+                timeRemainingSec = 180,
+                matchActive = true,
+                roomCode = "5521",
+                hostName = "أنا"
+            )
+            vm.onMatchStartedFromHost(0)
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+            // محاكاة ضجيج لوني خاطئ يعيد detectedTeamColor = Team.ALPHA رغم أن الخصم حقيقي في فريق BRAVO
+            vm.updatePersonSight(
+                PersonSightResult(
+                    status = ReticleTargetStatus.BODY_LOCKED,
+                    boxLeftNorm = 0.35f,
+                    boxTopNorm = 0.20f,
+                    boxRightNorm = 0.65f,
+                    boxBottomNorm = 0.85f,
+                    hasBox = true,
+                    visibilityScore = 0.88f,
+                    detectedTeamColor = Team.ALPHA,
+                    liveOutfitSigCompact = enemyGreenSig
+                )
+            )
+            assertEquals("enemy_green", vm.uiState.value.aimedLanEnemyId)
+            assertEquals(2, vm.uiState.value.aimedLanSlotNumber)
+        } finally {
+            vm.navigateHome()
+        }
+    }
 }
+
 
 

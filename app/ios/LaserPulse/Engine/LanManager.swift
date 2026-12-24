@@ -105,6 +105,15 @@ final class LanManager: ObservableObject {
         return def
     }
 
+    private static func readFloat(_ value: Any?, default def: Float) -> Float {
+        if let n = value as? NSNumber {
+            let f = n.floatValue
+            return f.isFinite ? f : def
+        }
+        if let s = value as? String, let f = Float(s), f.isFinite { return f }
+        return def
+    }
+
     private static func sanitizeName(_ raw: String?) -> String {
         let cleaned = (raw ?? "")
             .replacingOccurrences(of: "\n", with: "")
@@ -277,6 +286,7 @@ final class LanManager: ObservableObject {
             blasterId: store.selectedBlasterId,
             laserColorHex: store.selectedBlaster.bulletArgB,
             slotNumber: 1,
+            outfitSigCompact: store.myOutfitSigCompact,
             trackingModeName: "ARKIT_360"
         )
         players = [hostPlayer]
@@ -440,6 +450,28 @@ final class LanManager: ObservableObject {
         }
     }
 
+    func sendOutfitSig(_ sig: String, store: GameStore) {
+        let trimmed = sig.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        store.myOutfitSigCompact = trimmed
+        store.outfitCaptured = true
+        store.showIdentityScanner = false
+        if let idx = players.firstIndex(where: { $0.id == store.playerId }) {
+            players[idx].outfitSigCompact = trimmed
+        }
+        if isHosting {
+            broadcastState()
+        } else if isConnectedToHost {
+            sendClientJSON([
+                "type": "OUTFIT_SIG",
+                "sig": trimmed
+            ])
+        }
+        let parsed = OutfitSignature.fromCompactString(trimmed)
+        let label = (parsed?.hasFaceZone == true) ? "بصمة الوجه والملابس" : "بصمة الملابس فقط"
+        store.showToast("تم حفظ \(label) ✓")
+    }
+
     private func handleShotOnHost(shooterId: String, targetId: String?, damage: Int, colorHex: Int64) {
         guard isHosting, matchActive, let sIdx = players.firstIndex(where: { $0.id == shooterId }) else { return }
         guard let tId = targetId, let tIdx = players.firstIndex(where: { $0.id == tId }), sIdx != tIdx else { return }
@@ -460,6 +492,7 @@ final class LanManager: ObservableObject {
         }
         let evt: [String: Any] = [
             "type": "EVENT",
+            "event": killed ? "KILL" : "HIT",
             "kind": killed ? "ELIM" : "HIT",
             "shooterId": shooterId,
             "targetId": tId,
@@ -484,7 +517,9 @@ final class LanManager: ObservableObject {
             }
             let evt: [String: Any] = [
                 "type": "EVENT",
+                "event": "POWERUP",
                 "kind": "FLASH",
+                "powerUp": powerUp.rawValue,
                 "senderId": senderId,
                 "senderName": players[sIdx].name
             ]
@@ -578,6 +613,7 @@ final class LanManager: ObservableObject {
                 let bravoCount = self.players.filter { $0.team == .bravo }.count
                 let team: Team = self.config.mode.isTeamMode ? (alphaCount <= bravoCount ? .alpha : .bravo) : .none
                 let cleanRank = min(9999, max(1, Self.readInt(json["rank"], default: 1)))
+                let joinSig = String(((json["outfitSigCompact"] as? String) ?? "").prefix(512))
                 let p = PlayerState(
                     id: pid,
                     name: Self.sanitizeName(json["name"] as? String),
@@ -588,7 +624,8 @@ final class LanManager: ObservableObject {
                     isHost: false,
                     blasterId: Self.sanitizeBlasterId(json["blasterId"] as? String),
                     laserColorHex: Self.readInt64(json["laserColorHex"], default: Int64(bitPattern: 0xFFFF2A6D)),
-                    slotNumber: self.players.count + 1
+                    slotNumber: self.players.count + 1,
+                    outfitSigCompact: joinSig
                 )
                 self.players.removeAll { $0.id == pid }
                 self.players.append(p)
@@ -623,6 +660,22 @@ final class LanManager: ObservableObject {
                 self.players[idx].blasterId = Self.sanitizeBlasterId(json["blasterId"] as? String)
                 self.players[idx].laserColorHex = Self.readInt64(json["laserColorHex"], default: Int64(bitPattern: 0xFF00F0FF))
                 self.broadcastState()
+            case "OUTFIT_SIG":
+                guard let pid = client.playerId,
+                      let idx = self.players.firstIndex(where: { $0.id == pid }) else { return }
+                let sig = String(((json["sig"] as? String) ?? "").prefix(512))
+                self.players[idx].outfitSigCompact = sig
+                self.broadcastState()
+            case "POSE":
+                guard let pid = client.playerId,
+                      let idx = self.players.firstIndex(where: { $0.id == pid }) else { return }
+                self.players[idx].poseX = Self.readFloat(json["x"], default: self.players[idx].poseX)
+                self.players[idx].poseY = Self.readFloat(json["y"], default: self.players[idx].poseY)
+                self.players[idx].poseZ = Self.readFloat(json["z"], default: self.players[idx].poseZ)
+                self.players[idx].headingDeg = Self.readFloat(json["headingDeg"], default: self.players[idx].headingDeg)
+                if let tm = (json["trackingModeName"] as? String) ?? (json["trackingMode"] as? String), !tm.isEmpty {
+                    self.players[idx].trackingModeName = String(tm.prefix(32))
+                }
             default:
                 break
             }
@@ -923,6 +976,7 @@ final class LanManager: ObservableObject {
         let rankSnap = store.level
         let blasterIdSnap = store.selectedBlasterId
         let laserHexSnap = store.selectedBlaster.bulletArgB
+        let outfitSigSnap = store.myOutfitSigCompact
 
         isConnecting = true
         isConnectedToHost = false
@@ -965,8 +1019,15 @@ final class LanManager: ObservableObject {
                     "name": playerNameSnap,
                     "rank": rankSnap,
                     "blasterId": blasterIdSnap,
-                    "laserColorHex": laserHexSnap
+                    "laserColorHex": laserHexSnap,
+                    "outfitSigCompact": outfitSigSnap
                 ], on: conn)
+                if !outfitSigSnap.isEmpty {
+                    self.sendJSON([
+                        "type": "OUTFIT_SIG",
+                        "sig": outfitSigSnap
+                    ], on: conn)
+                }
                 self.clientReceiveLoop(conn: conn, gen: myGen)
             case .waiting(let err):
                 DispatchQueue.main.async {
@@ -1062,7 +1123,13 @@ final class LanManager: ObservableObject {
                             isFlashed: Self.readBool(o["isFlashed"], default: false),
                             blasterId: Self.sanitizeBlasterId(o["blasterId"] as? String),
                             laserColorHex: Self.readInt64(o["laserColorHex"], default: Int64(bitPattern: 0xFFFFD166)),
-                            slotNumber: min(12, max(1, Self.readInt(o["slotNumber"], default: 1)))
+                            slotNumber: min(12, max(1, Self.readInt(o["slotNumber"], default: 1))),
+                            outfitSigCompact: (o["outfitSigCompact"] as? String) ?? "",
+                            poseX: Self.readFloat(o["poseX"], default: 0),
+                            poseY: Self.readFloat(o["poseY"], default: 0),
+                            poseZ: Self.readFloat(o["poseZ"], default: 0),
+                            headingDeg: Self.readFloat(o["headingDeg"], default: 0),
+                            trackingModeName: (o["trackingModeName"] as? String) ?? "ARKIT_360"
                         )
                     }
                 }
